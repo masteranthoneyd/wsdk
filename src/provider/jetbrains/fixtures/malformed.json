@@ -1,0 +1,1 @@
+{"jdks":[{"vendor":"Eclipse","product":"Temurin","jdk_version_major":21,"jdk_version":"21.0.8","suggested_sdk_name":"temurin-21","packages":[{"os":"windows","arch":"x86_64","version":"21.0.8","url":"http://example.invalid/insecure.zip","package_type":"zip","install_folder_name":"temurin-21"}]}]}
