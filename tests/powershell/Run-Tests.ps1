@@ -1,0 +1,67 @@
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2.0
+
+function Assert-Equal($Expected, $Actual, [string] $Message) {
+    if ($Expected -ne $Actual) {
+        throw "$Message Expected '$Expected', received '$Actual'."
+    }
+}
+
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$module = Join-Path $repoRoot 'shell\Wsdk.PowerShell.psm1'
+$fake = Join-Path $PSScriptRoot 'fake-wsdk.cmd'
+$oldExecutable = $env:WSDK_EXECUTABLE
+$oldJavaHome = $env:JAVA_HOME
+$oldPath = $env:PATH
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) ('wsdk-tests-' + [guid]::NewGuid().ToString('N'))
+
+try {
+    $env:WSDK_EXECUTABLE = $fake
+    Import-Module $module -Force
+
+    $ordinary = @(& wsdk version)
+    Assert-Equal 'fake-version-output' ($ordinary -join '') 'Ordinary output was not preserved.'
+    Assert-Equal 7 $LASTEXITCODE 'Ordinary exit code was not preserved.'
+
+    & wsdk use java temurin-21
+    Assert-Equal 'C:\fake\jdk' $env:JAVA_HOME 'use did not apply JAVA_HOME.'
+    Assert-Equal 'C:\fake\jdk\bin;C:\Windows' $env:PATH 'use did not apply PATH.'
+
+    & wsdk default java temurin-21
+    Assert-Equal 'C:\fake\current' $env:JAVA_HOME 'default did not apply stable current JAVA_HOME.'
+
+    $rejected = $false
+    try {
+        & wsdk use java malicious-21
+    }
+    catch {
+        $rejected = $true
+    }
+    Assert-Equal $true $rejected 'An environment delta with extra keys was accepted.'
+    Assert-Equal 'C:\fake\current' $env:JAVA_HOME 'Rejected JSON changed the environment.'
+
+    $integration = Join-Path $repoRoot 'installer\Wsdk.Integration.ps1'
+    $integrationRoot = Join-Path $testRoot '.wsdk'
+    $profileOne = Join-Path $testRoot 'WindowsPowerShell\profile.ps1'
+    $profileTwo = Join-Path $testRoot 'PowerShell\profile.ps1'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $profileOne) -Force | Out-Null
+    Set-Content -LiteralPath $profileOne -Value "# user content`r`n" -NoNewline
+    & $integration -Mode Install -Root $integrationRoot -ProfilePaths @($profileOne, $profileTwo) -SkipUserEnvironment
+    & $integration -Mode Install -Root $integrationRoot -ProfilePaths @($profileOne, $profileTwo) -SkipUserEnvironment
+    Assert-Equal 1 ([regex]::Matches((Get-Content -Raw $profileOne), '# >>> wsdk initialize >>>').Count) 'Profile block was duplicated.'
+    Assert-Equal $true (Test-Path -LiteralPath $profileTwo) 'Missing profile was not created.'
+    & $integration -Mode Uninstall -Root $integrationRoot -ProfilePaths @($profileOne, $profileTwo) -SkipUserEnvironment
+    & $integration -Mode Uninstall -Root $integrationRoot -ProfilePaths @($profileOne, $profileTwo) -SkipUserEnvironment
+    Assert-Equal "# user content`r`n" (Get-Content -Raw $profileOne) 'Uninstall changed unrelated profile content.'
+
+    Write-Output 'PowerShell module and profile tests passed (8 scenarios).'
+}
+finally {
+    $env:WSDK_EXECUTABLE = $oldExecutable
+    $env:JAVA_HOME = $oldJavaHome
+    $env:PATH = $oldPath
+    Remove-Module Wsdk.PowerShell -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $testRoot) {
+        Remove-Item -LiteralPath $testRoot -Recurse -Force
+    }
+}
