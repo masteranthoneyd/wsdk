@@ -36,3 +36,42 @@ fn unknown_command_is_an_invalid_input_error() {
         .stdout(predicate::str::is_empty())
         .stderr(predicate::str::contains("unknown command"));
 }
+
+#[test]
+fn every_v1_command_has_successful_help() {
+    for command in ["list", "install", "use", "default", "current", "uninstall"] {
+        Command::cargo_bin("wsdk")
+            .unwrap()
+            .args([command, "--help"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("Usage:"));
+    }
+}
+
+#[test]
+fn sdk_commands_reject_any_sdk_other_than_java() {
+    for command in ["list", "install", "use", "default", "current", "uninstall"] {
+        let mut args = vec![command, "maven"];
+        if matches!(command, "install" | "use" | "default" | "uninstall") {
+            args.push("temurin-21");
+        }
+        Command::cargo_bin("wsdk")
+            .unwrap()
+            .args(args)
+            .assert()
+            .code(2)
+            .stdout(predicate::str::is_empty())
+            .stderr(predicate::str::contains("only supports java"));
+    }
+}
+
+#[test]
+fn environment_json_flag_is_limited_to_use_and_default() {
+    Command::cargo_bin("wsdk")
+        .unwrap()
+        .args(["current", "java", "--env-json"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("unexpected argument"));
+}
