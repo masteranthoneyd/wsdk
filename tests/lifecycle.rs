@@ -7,7 +7,7 @@ use tempfile::TempDir;
 use wsdk::application::{
     DefaultController, ListStatus, SessionSelection, current, list, uninstall, use_selector,
 };
-use wsdk::domain::{Distribution, InstallationRecord, JavaVersion, PackageRecord, Selector};
+use wsdk::domain::{InstallationRecord, JavaVersion, PackageRecord, Selector};
 use wsdk::error::WsdkError;
 use wsdk::infrastructure::{StateStore, WsdkPaths};
 
@@ -150,10 +150,12 @@ fn list_combines_available_installed_and_default_status() {
         Some(&installed.selector),
     )
     .unwrap();
-    assert_eq!(rows[0].status, ListStatus::InstalledDefault);
-    assert_eq!(rows[0].resolved_version.to_string(), "21.0.8+9");
-    assert_eq!(rows[1].status, ListStatus::Available);
-    assert_eq!(rows[1].distribution, Distribution::Microsoft);
+    assert_eq!(rows[0].selector.to_string(), "microsoft-17");
+    assert_eq!(rows[0].status, ListStatus::Available);
+    assert_eq!(rows[0].resolved_version.to_string(), "17.0.12+7");
+    assert_eq!(rows[1].selector.to_string(), "temurin-21");
+    assert_eq!(rows[1].status, ListStatus::InstalledDefault);
+    assert_eq!(rows[1].resolved_version.to_string(), "21.0.8+9");
 }
 
 #[test]

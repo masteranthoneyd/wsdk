@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::domain::{Distribution, InstallationRecord, JavaVersion, PackageRecord, Selector};
+use crate::domain::{InstallationRecord, JavaVersion, PackageRecord, Selector};
 use crate::error::WsdkError;
 use crate::infrastructure::{
     EnvironmentDelta, MutationLock, StateStore, WsdkPaths, build_java_path,
@@ -18,8 +18,7 @@ pub enum ListStatus {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ListRow {
-    pub distribution: Distribution,
-    pub major: u32,
+    pub selector: Selector,
     pub resolved_version: JavaVersion,
     pub status: ListStatus,
 }
@@ -41,8 +40,7 @@ pub fn list(
                 .expect("Feed packages have a positive Java major");
             let installed = records.iter().find(|record| record.selector == selector);
             ListRow {
-                distribution: package.distribution,
-                major: package.java_major,
+                selector: selector.clone(),
                 resolved_version: installed
                     .map(|record| record.resolved_version.clone())
                     .unwrap_or_else(|| package.resolved_version.clone()),
@@ -54,7 +52,7 @@ pub fn list(
             }
         })
         .collect::<Vec<_>>();
-    rows.sort_by_key(|row| (row.distribution, row.major));
+    rows.sort_by_key(|row| row.selector.to_string());
     Ok(rows)
 }
 

@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::io::Write;
 use std::str::FromStr;
 
@@ -5,7 +6,7 @@ use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 
 use crate::application::{
-    InstallService, ListStatus, SessionSelection, current, list, set_default, uninstall,
+    InstallService, ListRow, ListStatus, SessionSelection, current, list, set_default, uninstall,
     use_selector,
 };
 use crate::domain::Selector;
@@ -90,24 +91,9 @@ where
             let defaults = JunctionController::new(paths.clone());
             let default = crate::application::DefaultController::current_default(&defaults)?;
             let rows = list(&paths, &metadata.packages, default.as_ref())?;
-            writeln!(stdout, "Distribution        Java  Resolved version  Status")
+            stdout
+                .write_all(render_list(&rows).as_bytes())
                 .map_err(io_error)?;
-            for row in rows {
-                let status = match row.status {
-                    ListStatus::Available => "available",
-                    ListStatus::Installed => "installed",
-                    ListStatus::InstalledDefault => "installed, default",
-                };
-                writeln!(
-                    stdout,
-                    "{:<19} {:<5} {:<17} {}",
-                    row.distribution.id(),
-                    row.major,
-                    row.resolved_version,
-                    status
-                )
-                .map_err(io_error)?;
-            }
             if metadata.source == MetadataSource::Cached {
                 write_line(
                     stdout,
@@ -283,4 +269,86 @@ fn io_error(error: std::io::Error) -> WsdkError {
 
 fn normalize_clap_error(message: String) -> String {
     message.replace("unrecognized subcommand", "unknown command")
+}
+
+fn render_list(rows: &[ListRow]) -> String {
+    let rendered_rows = rows
+        .iter()
+        .map(|row| {
+            let status = match row.status {
+                ListStatus::Available => "available",
+                ListStatus::Installed => "installed",
+                ListStatus::InstalledDefault => "installed, default",
+            };
+            (
+                row.selector.to_string(),
+                row.resolved_version.to_string(),
+                status,
+            )
+        })
+        .collect::<Vec<_>>();
+    let selector_width = rendered_rows
+        .iter()
+        .map(|(selector, _, _)| selector.len())
+        .chain(std::iter::once("Selector".len()))
+        .max()
+        .unwrap();
+    let version_width = rendered_rows
+        .iter()
+        .map(|(_, version, _)| version.len())
+        .chain(std::iter::once("Version".len()))
+        .max()
+        .unwrap();
+
+    let mut output = String::new();
+    writeln!(
+        output,
+        "{:<selector_width$}  {:<version_width$}  Status",
+        "Selector", "Version"
+    )
+    .unwrap();
+    for (selector, version, status) in rendered_rows {
+        writeln!(
+            output,
+            "{selector:<selector_width$}  {version:<version_width$}  {status}"
+        )
+        .unwrap();
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render_list;
+    use crate::application::{ListRow, ListStatus};
+    use crate::domain::{JavaVersion, Selector};
+
+    #[test]
+    fn render_list_uses_dynamic_three_column_layout() {
+        let rows = vec![
+            ListRow {
+                selector: "graalvm-community-21".parse::<Selector>().unwrap(),
+                resolved_version: "21.0.8+9".parse::<JavaVersion>().unwrap(),
+                status: ListStatus::Available,
+            },
+            ListRow {
+                selector: "temurin-21".parse::<Selector>().unwrap(),
+                resolved_version: "17.0.12+7".parse::<JavaVersion>().unwrap(),
+                status: ListStatus::InstalledDefault,
+            },
+        ];
+
+        let rendered = render_list(&rows);
+
+        assert_eq!(
+            rendered,
+            concat!(
+                "Selector              Version    Status\n",
+                "graalvm-community-21  21.0.8+9   available\n",
+                "temurin-21            17.0.12+7  installed, default\n",
+            )
+        );
+        assert!(!rendered.contains("Distribution"));
+        assert!(!rendered.contains("Resolved version"));
+    }
 }
