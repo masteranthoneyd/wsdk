@@ -113,6 +113,54 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\powershell\Run-Tests.p
 cargo build --release --target x86_64-pc-windows-msvc
 ```
 
+## 构建 Windows 安装程序
+
+构建环境需要：
+
+- Windows 10/11 x64。
+- Rust 1.85 或更高版本，以及 `x86_64-pc-windows-msvc` target。
+- Visual Studio Build Tools（包含 MSVC 和 Windows SDK）。
+- [Inno Setup](https://jrsoftware.org/isdl.php) 6 或 7。
+
+发布新版本前，先确保 `Cargo.toml` 中的 `package.version` 与
+`installer\wsdk.iss` 中的 `MyAppVersion` 完全一致。
+
+在仓库根目录执行：
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+cargo build --release --target x86_64-pc-windows-msvc
+
+# Inno Setup 7（当前用户安装时请按实际安装目录调整）
+& "C:\Program Files\Inno Setup 7\ISCC.exe" installer\wsdk.iss
+```
+
+如果使用 Inno Setup 6 的默认安装目录，最后一条命令改为：
+
+```powershell
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\wsdk.iss
+```
+
+编译成功后会生成：
+
+```text
+installer\output\wsdk-setup-<version>-x64.exe
+```
+
+安装脚本会打包以下文件，因此运行 `ISCC.exe` 前必须先完成 release 构建：
+
+- `target\x86_64-pc-windows-msvc\release\wsdk.exe`
+- `shell\Wsdk.PowerShell.psm1`
+- `installer\Wsdk.Integration.ps1`
+
+可以用以下命令核对产物版本和 SHA-256：
+
+```powershell
+$setup = Get-Item installer\output\wsdk-setup-*-x64.exe
+$setup.VersionInfo | Select-Object ProductName, ProductVersion
+Get-FileHash $setup.FullName -Algorithm SHA256
+```
+
 常规测试只使用录制 Feed 夹具和本地临时文件，不访问公网、不运行下载的 JDK。真实 Feed 兼容测试需要显式执行：
 
 ```powershell
