@@ -1,0 +1,105 @@
+# wsdk
+
+`wsdk` 是面向 Windows 10/11 x64 的原生 Java SDK 版本管理器。它允许同一用户安装多个 JDK 发行版、在当前 PowerShell 会话中临时切换 JDK，并通过稳定的 `current` Directory Junction 设置默认 JDK。
+
+V1 只支持 Windows PowerShell 5.1 和 PowerShell 7+，只支持 Java，不需要预装 JDK/JRE，也不需要管理员权限。
+
+## 安装
+
+从发布页下载 `wsdk-setup-<version>-x64.exe` 并运行。安装器将：
+
+- 把 `wsdk.exe` 安装到 `%USERPROFILE%\.wsdk\bin`。
+- 安装安全的 PowerShell 包装模块。
+- 幂等配置 Windows PowerShell 5.1 和 PowerShell 7 profile，不覆盖已有内容。
+- 在用户级 `PATH` 中各添加一次 wsdk 和 Java `current\bin`。
+- 将用户级 `JAVA_HOME` 设置为 `%USERPROFILE%\.wsdk\candidates\java\current`。
+- 不修改 PowerShell Execution Policy；若策略可能阻止 profile 加载，会显示警告。
+
+安装后请重新打开 PowerShell。
+
+## 命令
+
+```powershell
+wsdk list java
+wsdk install java temurin-21
+wsdk use java microsoft-17
+wsdk default java temurin-21
+wsdk current java
+wsdk uninstall java microsoft-17
+wsdk version
+wsdk help
+wsdk install --help
+```
+
+selector 的唯一格式是 `<distribution-id>-<java-major>`。例如 `temurin-8`、`temurin-21` 和 `graalvm-community-21`。
+
+支持的发行版 ID：
+
+| ID | 发行版 |
+| --- | --- |
+| `temurin` | Eclipse Temurin |
+| `microsoft` | Microsoft Build of OpenJDK |
+| `corretto` | Amazon Corretto |
+| `zulu` | Azul Zulu Community |
+| `liberica` | BellSoft Liberica JDK 标准版 |
+| `openjdk` | Oracle 发布的 GPL OpenJDK，不是 Oracle JDK |
+| `graalvm-community` | GraalVM Community Edition |
+
+## 版本与安装语义
+
+selector 是远程浮动别名，但在本地只有一个安装槽。第一次安装时，wsdk 从 JetBrains JDK Feed 解析最新稳定 GA 补丁版本并把完整版本记录到本地状态。再次安装同一 selector 只报告已经安装，不会静默升级或替换文件。
+
+在线元数据通过 HTTPS 获取，只有通过白名单映射和完整校验的响应才会原子替换缓存。网络不可用时，`list` 和 `install` 可以使用仍可解析且包含所需包的缓存；`list` 会明确标记缓存来源。
+
+安装过程会检查可用空间、流式下载、验证 Feed 提供的 SHA-256、安全解压到唯一暂存目录、验证 `bin\java.exe` 和 `bin\javac.exe`，然后才原子提交最终目录和状态。ZIP 绝对路径、盘符、UNC、`..` 穿越、符号链接和损坏归档都会被拒绝。
+
+## 临时选择与默认选择
+
+`wsdk use java <selector>` 只修改调用它的 PowerShell 进程：
+
+```text
+JAVA_HOME=<selector 的具体安装目录>
+PATH=<具体安装目录>\bin;<移除旧 wsdk Java 条目后的 PATH>
+```
+
+它不会修改用户环境变量、`current` Junction 或其他终端。重复调用不会积累旧 wsdk Java PATH 项，也不会删除用户自行配置的外部 Java 路径。
+
+`wsdk default java <selector>` 将 `current` Junction 安全切换到已安装且健康的 selector，并将当前 PowerShell 返回到稳定的 `current` 路径。安装第一个 JDK 时会自动设为默认；安装后续 JDK 不改变默认。
+
+已经运行的程序保留它启动时的环境变量字符串。wsdk 不会替换 IntelliJ IDEA 已运行的 JVM，不会重启 IDEA、Maven、Gradle 或守护进程，也不会修改 `.idea` 或 Project SDK。默认切换后，已有应用可能需要重启；若它保存的是稳定 `current` 路径，未来子进程可能解析到新目标。
+
+## 卸载
+
+默认 JDK 不能卸载。先将其他已安装 JDK 设为默认，再卸载原默认版本：
+
+```powershell
+wsdk default java microsoft-17
+wsdk uninstall java temurin-21
+```
+
+Windows 卸载器只移除 wsdk 拥有的 profile 标记块和用户 PATH 项；只有当 `JAVA_HOME` 仍等于 wsdk 管理的 `current` 路径时才移除它。卸载器会询问是否同时删除 JDK、归档、缓存和状态，默认选择“否”，防止意外删除大量 SDK 数据。
+
+## V1 不包含
+
+- Maven 或其他 SDK。
+- CMD、Git Bash、WSL、Windows ARM64、Windows 7/8.1。
+- 精确补丁/构建选择、同一 selector 的多个补丁版本、升级/更新、自更新。
+- 项目级配置、目录自动切换、离线归档导入、外部 JDK 注册。
+- Oracle JDK、Oracle GraalVM、JBR/JCEF、Liberica Full、JRE、EA/preview/Loom/Valhalla。
+- 自动修改 IntelliJ IDEA 项目配置或重启任何运行中的应用。
+
+## 开发验证
+
+```powershell
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --all-targets --all-features
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\powershell\Run-Tests.ps1
+cargo build --release --target x86_64-pc-windows-msvc
+```
+
+常规测试只使用录制 Feed 夹具和本地临时文件，不访问公网、不运行下载的 JDK。真实 Feed 兼容测试需要显式执行：
+
+```powershell
+cargo test --test live_feed -- --ignored
+```
