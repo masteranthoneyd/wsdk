@@ -9,6 +9,7 @@ license = "MIT"
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 fs2 = "0.4"
+indicatif = "0.17"
 junction = "1.2"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "system-proxy"] }
 serde = { version = "1.0", features = ["derive"] }

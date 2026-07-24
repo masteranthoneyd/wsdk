@@ -16,6 +16,8 @@ use crate::infrastructure::{
 };
 use crate::provider::jetbrains::FEED_URL;
 
+mod progress;
+
 #[derive(Debug, Parser)]
 #[command(
     name = "wsdk",
@@ -59,7 +61,12 @@ struct EnvironmentArgs {
     env_json: bool,
 }
 
-pub fn run<I, S>(args: I, stdout: &mut dyn Write) -> Result<(), WsdkError>
+pub fn run<I, S>(
+    args: I,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+    interactive_stderr: bool,
+) -> Result<(), WsdkError>
 where
     I: IntoIterator<Item = S>,
     S: Into<std::ffi::OsString> + Clone,
@@ -96,7 +103,7 @@ where
                 .map_err(io_error)?;
             if metadata.source == MetadataSource::Cached {
                 write_line(
-                    stdout,
+                    stderr,
                     format_args!("Showing cached metadata (network unavailable)."),
                 )?;
             }
@@ -106,15 +113,25 @@ where
             validate_sdk(&args.sdk)?;
             let selector = parse_selector(&args.selector)?;
             let paths = initialized_paths()?;
+            let progress = if interactive_stderr {
+                progress::CliInstallProgress::interactive(&selector.to_string())
+            } else {
+                progress::CliInstallProgress::plain(&selector.to_string(), stderr)
+            };
+            progress.resolving();
             let metadata =
                 MetadataService::new(paths.clone(), HttpFeedFetcher::new(FEED_URL)?).load()?;
+            if metadata.source == MetadataSource::Cached {
+                progress.cached_metadata_notice();
+            }
             let downloader = HttpDownloader::new()?;
             let defaults = JunctionController::new(paths.clone());
             let outcome = InstallService::new(paths, &downloader, &defaults).install(
                 &selector,
                 &metadata.packages,
-                &crate::application::NoInstallProgress,
+                &progress,
             )?;
+            drop(progress);
             if outcome.already_installed {
                 write_line(
                     stdout,
