@@ -1,6 +1,6 @@
 use std::fs::{self, File};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -35,11 +35,15 @@ impl StateStore {
                 state.schema_version
             )));
         }
-        state
+        let records = state
             .installations
             .into_iter()
             .map(TryInto::try_into)
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        for record in &records {
+            self.validate_record_path(record)?;
+        }
+        Ok(records)
     }
 
     pub fn replace(&self, records: &[InstallationRecord]) -> Result<(), WsdkError> {
@@ -80,11 +84,54 @@ impl StateStore {
                 record.selector
             )));
         }
+        let source_url = url::Url::parse(&record.source_url).map_err(|_| {
+            WsdkError::Corruption(format!(
+                "State source URL for {} is invalid",
+                record.selector
+            ))
+        })?;
+        if source_url.scheme() != "https" {
+            return Err(WsdkError::Corruption(format!(
+                "State source URL for {} must use HTTPS",
+                record.selector
+            )));
+        }
+        if record.sha256.len() != 64 || !record.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(WsdkError::Corruption(format!(
+                "State SHA-256 for {} is invalid",
+                record.selector
+            )));
+        }
+        if record.resolved_version.major() != record.selector.major() {
+            return Err(WsdkError::Corruption(format!(
+                "State Java version for {} has a mismatched major",
+                record.selector
+            )));
+        }
+        time::OffsetDateTime::parse(
+            &record.installed_at,
+            &time::format_description::well_known::Rfc3339,
+        )
+        .map_err(|_| {
+            WsdkError::Corruption(format!(
+                "State installation timestamp for {} is invalid",
+                record.selector
+            ))
+        })?;
         Ok(())
     }
 }
 
 fn absolute(path: &Path) -> Result<PathBuf, WsdkError> {
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
+    {
+        return Err(WsdkError::Corruption(
+            "State path contains relative traversal components".to_owned(),
+        ));
+    }
     if path.is_absolute() {
         Ok(path.to_path_buf())
     } else {

@@ -35,8 +35,23 @@ function Remove-WsdkProfileBlock([string] $Content) {
 }
 
 function Update-WsdkProfile([string] $Path) {
+    $encoding = [Text.UTF8Encoding]::new($false)
+    $preambleLength = 0
     $content = if (Test-Path -LiteralPath $Path) {
-        [IO.File]::ReadAllText($Path)
+        [byte[]] $bytes = [IO.File]::ReadAllBytes($Path)
+        if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
+            $encoding = [Text.UTF8Encoding]::new($true)
+            $preambleLength = 3
+        }
+        elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
+            $encoding = [Text.UnicodeEncoding]::new($false, $true)
+            $preambleLength = 2
+        }
+        elseif ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFE -and $bytes[1] -eq 0xFF) {
+            $encoding = [Text.UnicodeEncoding]::new($true, $true)
+            $preambleLength = 2
+        }
+        $encoding.GetString($bytes, $preambleLength, $bytes.Length - $preambleLength)
     }
     else {
         ''
@@ -57,7 +72,8 @@ function Update-WsdkProfile([string] $Path) {
     if (-not (Test-Path -LiteralPath $parent)) {
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }
-    [IO.File]::WriteAllText($Path, $updated, [Text.UTF8Encoding]::new($false))
+    [byte[]] $outputBytes = @($encoding.GetPreamble()) + @($encoding.GetBytes($updated))
+    [IO.File]::WriteAllBytes($Path, $outputBytes)
 }
 
 function Normalize-PathEntry([string] $Value) {

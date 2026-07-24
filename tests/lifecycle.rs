@@ -69,7 +69,7 @@ fn use_is_local_and_returns_concrete_home_without_changing_default() {
     let paths = WsdkPaths::new(temp.path().join(".wsdk"));
     let record = install(&paths, "microsoft-17", "17.0.12+7");
     StateStore::new(paths.clone())
-        .replace(&[record.clone()])
+        .replace(std::slice::from_ref(&record))
         .unwrap();
     let defaults = FakeDefault(RefCell::new(Some(
         Selector::from_str("temurin-21").unwrap(),
@@ -89,7 +89,7 @@ fn current_distinguishes_concrete_current_external_and_none() {
     let paths = WsdkPaths::new(temp.path().join(".wsdk"));
     let record = install(&paths, "temurin-21", "21.0.8+9");
     StateStore::new(paths.clone())
-        .replace(&[record.clone()])
+        .replace(std::slice::from_ref(&record))
         .unwrap();
     let defaults = FakeDefault(RefCell::new(Some(record.selector.clone())));
 
@@ -139,7 +139,7 @@ fn list_combines_available_installed_and_default_status() {
     let paths = WsdkPaths::new(temp.path().join(".wsdk"));
     let installed = install(&paths, "temurin-21", "21.0.8+9");
     StateStore::new(paths.clone())
-        .replace(&[installed.clone()])
+        .replace(std::slice::from_ref(&installed))
         .unwrap();
     let rows = list(
         &paths,
@@ -168,4 +168,27 @@ fn lifecycle_commands_reject_missing_or_unhealthy_installations() {
             .exit_code(),
         21
     );
+}
+
+#[test]
+#[cfg(windows)]
+fn locked_file_uninstall_failure_preserves_state_record() {
+    use std::fs::OpenOptions;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let temp = TempDir::new().unwrap();
+    let paths = WsdkPaths::new(temp.path().join(".wsdk"));
+    let record = install(&paths, "temurin-21", "21.0.8+9");
+    StateStore::new(paths.clone())
+        .replace(std::slice::from_ref(&record))
+        .unwrap();
+    let defaults = FakeDefault::default();
+    let _locked = OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(record.java_home.join("bin/java.exe"))
+        .unwrap();
+
+    assert!(uninstall(&paths, &record.selector, &defaults).is_err());
+    assert_eq!(StateStore::new(paths).load().unwrap(), vec![record]);
 }

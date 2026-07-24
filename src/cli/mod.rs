@@ -246,11 +246,22 @@ fn validate_sdk(sdk: &str) -> Result<(), WsdkError> {
 }
 
 fn parse_selector(value: &str) -> Result<Selector, WsdkError> {
-    Selector::from_str(value).map_err(|_| {
-        WsdkError::InvalidInput(format!(
-            "Invalid Java selector '{value}'. Expected <distribution-id>-<positive-java-major>"
-        ))
-    })
+    match Selector::from_str(value) {
+        Ok(selector) => Ok(selector),
+        Err(_) => match value.rsplit_once('-') {
+            Some((distribution, major))
+                if !distribution.is_empty()
+                    && major.parse::<u32>().is_ok_and(|major| major > 0) =>
+            {
+                Err(WsdkError::UnsupportedPackage(format!(
+                    "Unsupported Java distribution '{distribution}'"
+                )))
+            }
+            _ => Err(WsdkError::InvalidInput(format!(
+                "Invalid Java selector '{value}'. Expected <distribution-id>-<positive-java-major>"
+            ))),
+        },
+    }
 }
 
 fn write_help(stdout: &mut dyn Write) -> Result<(), WsdkError> {

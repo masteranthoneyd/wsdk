@@ -45,14 +45,17 @@ try {
     $profileOne = Join-Path $testRoot 'WindowsPowerShell\profile.ps1'
     $profileTwo = Join-Path $testRoot 'PowerShell\profile.ps1'
     New-Item -ItemType Directory -Path (Split-Path -Parent $profileOne) -Force | Out-Null
-    Set-Content -LiteralPath $profileOne -Value "# user content`r`n" -NoNewline
+    [IO.File]::WriteAllText($profileOne, "# user content`r`n", [Text.UnicodeEncoding]::new($false, $true))
+    $originalBom = @([IO.File]::ReadAllBytes($profileOne) | Select-Object -First 2)
     & $integration -Mode Install -Root $integrationRoot -ProfilePaths @($profileOne, $profileTwo) -SkipUserEnvironment
     & $integration -Mode Install -Root $integrationRoot -ProfilePaths @($profileOne, $profileTwo) -SkipUserEnvironment
     Assert-Equal 1 ([regex]::Matches((Get-Content -Raw $profileOne), '# >>> wsdk initialize >>>').Count) 'Profile block was duplicated.'
+    Assert-Equal ($originalBom -join ',') (@([IO.File]::ReadAllBytes($profileOne) | Select-Object -First 2) -join ',') 'Profile BOM changed during install.'
     Assert-Equal $true (Test-Path -LiteralPath $profileTwo) 'Missing profile was not created.'
     & $integration -Mode Uninstall -Root $integrationRoot -ProfilePaths @($profileOne, $profileTwo) -SkipUserEnvironment
     & $integration -Mode Uninstall -Root $integrationRoot -ProfilePaths @($profileOne, $profileTwo) -SkipUserEnvironment
     Assert-Equal "# user content`r`n" (Get-Content -Raw $profileOne) 'Uninstall changed unrelated profile content.'
+    Assert-Equal ($originalBom -join ',') (@([IO.File]::ReadAllBytes($profileOne) | Select-Object -First 2) -join ',') 'Profile BOM changed during uninstall.'
 
     Write-Output 'PowerShell module and profile tests passed (8 scenarios).'
 }

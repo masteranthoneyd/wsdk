@@ -24,7 +24,7 @@ fn validated_online_metadata_atomically_replaces_cache() {
         .load()
         .unwrap();
     assert_eq!(result.source, MetadataSource::Online);
-    assert_eq!(result.packages.len(), 7);
+    assert_eq!(result.packages.len(), 8);
     assert_eq!(fs::read(paths.metadata().join("jdks.json")).unwrap(), VALID);
 }
 

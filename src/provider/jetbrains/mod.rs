@@ -63,12 +63,12 @@ fn mapped_distribution(jdk: &JdkDto) -> Option<Distribution> {
         ("GraalVM", "Community Edition") => (Distribution::GraalVmCommunity, "graalvm-ce-"),
         _ => return None,
     };
-    jdk.suggested_sdk_name
-        .strip_prefix(prefix)
-        .filter(|suffix| {
-            !suffix.is_empty() && suffix.chars().all(|character| character.is_ascii_digit())
-        })
-        .map(|_| distribution)
+    let suffix = jdk.suggested_sdk_name.strip_prefix(prefix)?;
+    let modern_major = suffix
+        .parse::<u32>()
+        .is_ok_and(|major| major == jdk.jdk_version_major);
+    let legacy_java_8 = jdk.jdk_version_major == 8 && suffix == "1.8";
+    (modern_major || legacy_java_8).then_some(distribution)
 }
 
 fn eligible_package(package: &PackageDto) -> bool {

@@ -61,6 +61,7 @@ fn java_versions_support_legacy_update_notation() {
     let new = JavaVersion::from_str("8u452-b09").unwrap();
     assert!(new > old);
     assert_eq!(new.major(), 8);
+    assert_eq!(JavaVersion::from_str("1.8.0_492").unwrap().major(), 8);
 }
 
 #[test]
@@ -68,4 +69,12 @@ fn java_version_rejects_strings_without_numeric_components() {
     for invalid in ["", "latest", "21.preview"] {
         assert!(JavaVersion::from_str(invalid).is_err());
     }
+}
+
+#[test]
+fn java_version_equality_is_consistent_with_ordering() {
+    let concise = JavaVersion::from_str("21.0.8").unwrap();
+    let explicit_zero_build = JavaVersion::from_str("21.0.8+0").unwrap();
+    assert_eq!(concise.cmp(&explicit_zero_build), std::cmp::Ordering::Equal);
+    assert_eq!(concise, explicit_zero_build);
 }

@@ -206,3 +206,27 @@ fn unsupported_selector_is_actionable_and_does_not_download() {
     assert_eq!(error.exit_code(), 3);
     assert_eq!(downloader.calls.get(), 0);
 }
+
+#[test]
+fn first_default_failure_rolls_back_state_and_final_directory() {
+    let temp = TempDir::new().unwrap();
+    let archive = temp.path().join("source.zip");
+    let sha = create_jdk_zip(&archive);
+    let paths = WsdkPaths::new(temp.path().join(".wsdk"));
+    let downloader = CopyDownloader {
+        source: archive.clone(),
+        calls: Cell::new(0),
+    };
+    let defaults = FakeDefault {
+        current: RefCell::new(None),
+        fail: Cell::new(true),
+    };
+    let selector = Selector::from_str("temurin-21").unwrap();
+    assert!(
+        InstallService::new(paths.clone(), &downloader, &defaults)
+            .install(&selector, &[package(&archive, sha)])
+            .is_err()
+    );
+    assert!(!paths.candidate(&selector).exists());
+    assert!(StateStore::new(paths).load().unwrap().is_empty());
+}

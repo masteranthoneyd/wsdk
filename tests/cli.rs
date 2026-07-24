@@ -75,3 +75,24 @@ fn environment_json_flag_is_limited_to_use_and_default() {
         .code(2)
         .stderr(predicate::str::contains("unexpected argument"));
 }
+
+#[test]
+fn syntactically_valid_unknown_distribution_has_unsupported_exit_code() {
+    Command::cargo_bin("wsdk")
+        .unwrap()
+        .args(["install", "java", "oracle-21"])
+        .assert()
+        .code(3)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("Unsupported Java distribution"));
+}
+
+#[test]
+fn malformed_selector_remains_an_invalid_input_error() {
+    Command::cargo_bin("wsdk")
+        .unwrap()
+        .args(["install", "java", "temurin-zero"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("Invalid Java selector"));
+}

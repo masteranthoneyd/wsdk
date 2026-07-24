@@ -15,6 +15,7 @@ impl MutationLock {
         paths.ensure_layout()?;
         let file = OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .open(paths.lock_file())
@@ -28,6 +29,6 @@ impl MutationLock {
 
 impl Drop for MutationLock {
     fn drop(&mut self) {
-        let _ = self.file.unlock();
+        let _ = FileExt::unlock(&self.file);
     }
 }

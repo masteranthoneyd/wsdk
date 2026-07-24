@@ -44,7 +44,7 @@ impl FeedFetcher for HttpFeedFetcher {
             .get(self.url.clone())
             .send()
             .and_then(reqwest::blocking::Response::error_for_status)
-            .map_err(|error| WsdkError::Metadata(format!("Metadata request failed: {error}")))?;
+            .map_err(redacted_metadata_error)?;
         if response.url().scheme() != "https" {
             return Err(WsdkError::Metadata(
                 "Metadata redirect resolved to a non-HTTPS URL".to_owned(),
@@ -71,6 +71,16 @@ impl FeedFetcher for HttpFeedFetcher {
             ));
         }
         Ok(bytes)
+    }
+}
+
+fn redacted_metadata_error(error: reqwest::Error) -> WsdkError {
+    match error.status() {
+        Some(status) => WsdkError::Metadata(format!("Metadata request failed with HTTP {status}")),
+        None if error.is_timeout() => WsdkError::Metadata("Metadata request timed out".to_owned()),
+        None => WsdkError::Metadata(
+            "Metadata request failed because of a network, proxy, or TLS error".to_owned(),
+        ),
     }
 }
 

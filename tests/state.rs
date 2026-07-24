@@ -127,6 +127,51 @@ fn state_rejects_java_home_outside_the_candidate_slot() {
 }
 
 #[test]
+fn state_rejects_parent_directory_traversal_inside_java_home() {
+    let temp = TempDir::new().unwrap();
+    let paths = WsdkPaths::new(temp.path().join(".wsdk"));
+    paths.ensure_layout().unwrap();
+    let mut record = installation(paths.root());
+    record.java_home = paths.candidate(&record.selector).join("..").join("escape");
+    assert!(StateStore::new(paths).replace(&[record]).is_err());
+}
+
+#[test]
+fn state_rejects_insecure_urls_invalid_hashes_and_mismatched_majors() {
+    let temp = TempDir::new().unwrap();
+    let paths = WsdkPaths::new(temp.path().join(".wsdk"));
+    paths.ensure_layout().unwrap();
+    let store = StateStore::new(paths.clone());
+
+    let mut record = installation(paths.root());
+    record.source_url = "http://example.invalid/jdk.zip".to_owned();
+    assert!(store.replace(std::slice::from_ref(&record)).is_err());
+
+    record = installation(paths.root());
+    record.sha256 = "invalid".to_owned();
+    assert!(store.replace(std::slice::from_ref(&record)).is_err());
+
+    record = installation(paths.root());
+    record.resolved_version = JavaVersion::from_str("17.0.12+7").unwrap();
+    assert!(store.replace(std::slice::from_ref(&record)).is_err());
+}
+
+#[test]
+fn state_load_rejects_semantically_tampered_records() {
+    let temp = TempDir::new().unwrap();
+    let paths = WsdkPaths::new(temp.path().join(".wsdk"));
+    paths.ensure_layout().unwrap();
+    let store = StateStore::new(paths.clone());
+    store.replace(&[installation(paths.root())]).unwrap();
+    let file = paths.installations_file();
+    let tampered = fs::read_to_string(&file)
+        .unwrap()
+        .replace("https://", "http://");
+    fs::write(file, tampered).unwrap();
+    assert!(store.load().is_err());
+}
+
+#[test]
 fn distribution_type_remains_feed_independent() {
     assert_eq!(Distribution::Temurin.id(), "temurin");
 }

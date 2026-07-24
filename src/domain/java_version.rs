@@ -1,15 +1,27 @@
 use std::fmt::{self, Display};
 use std::str::FromStr;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct JavaVersion {
     original: String,
     components: Vec<u32>,
 }
 
+impl PartialEq for JavaVersion {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for JavaVersion {}
+
 impl JavaVersion {
     pub fn major(&self) -> u32 {
-        self.components[0]
+        if self.components.starts_with(&[1, 8]) {
+            8
+        } else {
+            self.components[0]
+        }
     }
 }
 

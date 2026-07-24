@@ -8,7 +8,7 @@ AppId={{3DD442C8-A446-4DAE-A29F-E4EE4A5D0B31}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={userprofile}\.wsdk
+DefaultDirName={%USERPROFILE}\.wsdk
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -38,12 +38,12 @@ begin
   begin
     if MsgBox('Also remove installed JDKs, archives, cached metadata, state, logs, and temporary data?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
     begin
-      DelTree(ExpandConstant('{userprofile}\.wsdk\candidates'), True, True, True);
-      DelTree(ExpandConstant('{userprofile}\.wsdk\archives'), True, True, True);
-      DelTree(ExpandConstant('{userprofile}\.wsdk\metadata'), True, True, True);
-      DelTree(ExpandConstant('{userprofile}\.wsdk\state'), True, True, True);
-      DelTree(ExpandConstant('{userprofile}\.wsdk\logs'), True, True, True);
-      DelTree(ExpandConstant('{userprofile}\.wsdk\tmp'), True, True, True);
+      DelTree(ExpandConstant('{%USERPROFILE}\.wsdk\candidates'), True, True, True);
+      DelTree(ExpandConstant('{%USERPROFILE}\.wsdk\archives'), True, True, True);
+      DelTree(ExpandConstant('{%USERPROFILE}\.wsdk\metadata'), True, True, True);
+      DelTree(ExpandConstant('{%USERPROFILE}\.wsdk\state'), True, True, True);
+      DelTree(ExpandConstant('{%USERPROFILE}\.wsdk\logs'), True, True, True);
+      DelTree(ExpandConstant('{%USERPROFILE}\.wsdk\tmp'), True, True, True);
     end;
   end;
 end;

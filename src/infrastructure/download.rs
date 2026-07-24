@@ -39,7 +39,7 @@ impl Downloader for HttpDownloader {
             .get(url)
             .send()
             .and_then(reqwest::blocking::Response::error_for_status)
-            .map_err(|error| WsdkError::Download(format!("JDK download failed: {error}")))?;
+            .map_err(redacted_download_error)?;
         if response.url().scheme() != "https" {
             return Err(WsdkError::Download(
                 "Download redirect resolved to a non-HTTPS URL".to_owned(),
@@ -61,6 +61,16 @@ impl Downloader for HttpDownloader {
             )));
         }
         Ok(())
+    }
+}
+
+fn redacted_download_error(error: reqwest::Error) -> WsdkError {
+    match error.status() {
+        Some(status) => WsdkError::Download(format!("JDK download failed with HTTP {status}")),
+        None if error.is_timeout() => WsdkError::Download("JDK download timed out".to_owned()),
+        None => WsdkError::Download(
+            "JDK download failed because of a network, proxy, or TLS error".to_owned(),
+        ),
     }
 }
 
