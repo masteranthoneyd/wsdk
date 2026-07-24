@@ -332,6 +332,11 @@ mod tests {
                 status: ListStatus::Available,
             },
             ListRow {
+                selector: "microsoft-17".parse::<Selector>().unwrap(),
+                resolved_version: "17.0.12+7".parse::<JavaVersion>().unwrap(),
+                status: ListStatus::Installed,
+            },
+            ListRow {
                 selector: "temurin-21".parse::<Selector>().unwrap(),
                 resolved_version: "17.0.12+7".parse::<JavaVersion>().unwrap(),
                 status: ListStatus::InstalledDefault,
@@ -345,6 +350,7 @@ mod tests {
             concat!(
                 "Selector              Version    Status\n",
                 "graalvm-community-21  21.0.8+9   available\n",
+                "microsoft-17          17.0.12+7  installed\n",
                 "temurin-21            17.0.12+7  installed, default\n",
             )
         );

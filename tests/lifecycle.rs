@@ -137,25 +137,30 @@ fn uninstall_refuses_default_and_successfully_removes_other_installation() {
 fn list_combines_available_installed_and_default_status() {
     let temp = TempDir::new().unwrap();
     let paths = WsdkPaths::new(temp.path().join(".wsdk"));
-    let installed = install(&paths, "temurin-21", "21.0.8+9");
+    let default = install(&paths, "temurin-21", "21.0.8+9");
+    let installed = install(&paths, "graalvm-community-21", "21.0.7+8");
     StateStore::new(paths.clone())
-        .replace(std::slice::from_ref(&installed))
+        .replace(&[default.clone(), installed])
         .unwrap();
     let rows = list(
         &paths,
         &[
             package("temurin-21", "21.0.10+1"),
             package("microsoft-17", "17.0.12+7"),
+            package("graalvm-community-21", "21.0.8+9"),
         ],
-        Some(&installed.selector),
+        Some(&default.selector),
     )
     .unwrap();
-    assert_eq!(rows[0].selector.to_string(), "microsoft-17");
-    assert_eq!(rows[0].status, ListStatus::Available);
-    assert_eq!(rows[0].resolved_version.to_string(), "17.0.12+7");
-    assert_eq!(rows[1].selector.to_string(), "temurin-21");
-    assert_eq!(rows[1].status, ListStatus::InstalledDefault);
-    assert_eq!(rows[1].resolved_version.to_string(), "21.0.8+9");
+    assert_eq!(rows[0].selector.to_string(), "graalvm-community-21");
+    assert_eq!(rows[0].status, ListStatus::Installed);
+    assert_eq!(rows[0].resolved_version.to_string(), "21.0.7+8");
+    assert_eq!(rows[1].selector.to_string(), "microsoft-17");
+    assert_eq!(rows[1].status, ListStatus::Available);
+    assert_eq!(rows[1].resolved_version.to_string(), "17.0.12+7");
+    assert_eq!(rows[2].selector.to_string(), "temurin-21");
+    assert_eq!(rows[2].status, ListStatus::InstalledDefault);
+    assert_eq!(rows[2].resolved_version.to_string(), "21.0.8+9");
 }
 
 #[test]
