@@ -2,8 +2,8 @@ mod install;
 mod lifecycle;
 
 pub use install::{
-    DefaultController, DownloadProgress, Downloader, InstallOutcome, InstallService,
-    NoDownloadProgress,
+    DefaultController, DownloadProgress, Downloader, InstallOutcome, InstallProgress,
+    InstallService, NoDownloadProgress, NoInstallProgress,
 };
 pub use lifecycle::{
     CurrentState, ListRow, ListStatus, SessionSelection, current, list, set_default, uninstall,

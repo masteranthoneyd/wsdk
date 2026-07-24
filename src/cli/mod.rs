@@ -113,7 +113,7 @@ where
             let outcome = InstallService::new(paths, &downloader, &defaults).install(
                 &selector,
                 &metadata.packages,
-                &crate::application::NoDownloadProgress,
+                &crate::application::NoInstallProgress,
             )?;
             if outcome.already_installed {
                 write_line(

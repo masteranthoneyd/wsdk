@@ -18,10 +18,30 @@ pub trait DownloadProgress {
     fn advanced(&self, downloaded: u64, total: Option<u64>);
 }
 
+pub trait InstallProgress: DownloadProgress {
+    fn download_started(&self, total: Option<u64>);
+    fn verifying(&self);
+    fn extracting(&self);
+    fn completed(&self);
+}
+
 pub struct NoDownloadProgress;
 
 impl DownloadProgress for NoDownloadProgress {
     fn advanced(&self, _downloaded: u64, _total: Option<u64>) {}
+}
+
+pub struct NoInstallProgress;
+
+impl DownloadProgress for NoInstallProgress {
+    fn advanced(&self, _downloaded: u64, _total: Option<u64>) {}
+}
+
+impl InstallProgress for NoInstallProgress {
+    fn download_started(&self, _total: Option<u64>) {}
+    fn verifying(&self) {}
+    fn extracting(&self) {}
+    fn completed(&self) {}
 }
 
 pub trait DefaultController {
@@ -55,7 +75,7 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
         &self,
         selector: &Selector,
         packages: &[PackageRecord],
-        progress: &dyn DownloadProgress,
+        progress: &dyn InstallProgress,
     ) -> Result<InstallOutcome, WsdkError> {
         self.paths.ensure_layout()?;
         let _lock = MutationLock::acquire(&self.paths)?;
@@ -111,6 +131,7 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
         }
 
         let result = (|| {
+            progress.download_started(package.archive_size);
             self.downloader
                 .download(&package.download_url, &partial, progress)?;
             if let Some(expected) = package.archive_size {
@@ -121,7 +142,9 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
                     )));
                 }
             }
+            progress.verifying();
             verify_sha256(&partial, &package.sha256)?;
+            progress.extracting();
             let relative_home = package.java_home_relative_path.to_string_lossy();
             let staged_home = extract_jdk_zip(
                 &partial,
@@ -157,11 +180,13 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
                     return Err(error);
                 }
             }
-            Ok(InstallOutcome {
+            let outcome = InstallOutcome {
                 record,
                 already_installed: false,
                 became_default,
-            })
+            };
+            progress.completed();
+            Ok(outcome)
         })();
 
         let _ = remove_if_exists(&partial);
