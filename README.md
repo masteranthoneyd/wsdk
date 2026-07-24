@@ -33,6 +33,17 @@ wsdk install --help
 
 selector 的唯一格式是 `<distribution-id>-<java-major>`。例如 `temurin-8`、`temurin-21` 和 `graalvm-community-21`。
 
+`wsdk list java` 输出 `Selector`、`Version`、`Status` 三列，例如：
+
+```text
+Selector              Version    Status
+graalvm-community-21  21.0.8+9   available
+microsoft-17          17.0.12+7  installed
+temurin-21            21.0.8+9   installed, default
+```
+
+第一列的 Selector 是可直接执行的参数，可以原样复制到 `install`、`use`、`default` 和 `uninstall` 命令中。
+
 支持的发行版 ID：
 
 | ID | 发行版 |
@@ -53,6 +64,8 @@ selector 是远程浮动别名，但在本地只有一个安装槽。第一次�
 
 安装过程会检查可用空间、流式下载、验证 Feed 提供的 SHA-256、安全解压到唯一暂存目录、验证 `bin\java.exe` 和 `bin\javac.exe`，然后才原子提交最终目录和状态。ZIP 绝对路径、盘符、UNC、`..` 穿越、符号链接和损坏归档都会被拒绝。
 
+在交互式终端中，安装进度写入 stderr：先显示 resolving，下载时显示百分比、已下载字节、总字节、速度和 ETA，随后显示 verifying 与 extracting。服务器未提供 `Content-Length` 时，下载阶段改用 spinner，并只显示已下载字节和速度，不虚构百分比、总字节或 ETA。stderr 被重定向或运行于 CI 时，只输出稳定的阶段行，不包含动态进度条或控制字符。安装的最终结果始终写入 stdout，因此脚本可以分别处理结果和诊断进度。
+
 ## 临时选择与默认选择
 
 `wsdk use java <selector>` 只修改调用它的 PowerShell 进程：
@@ -63,6 +76,8 @@ PATH=<具体安装目录>\bin;<移除旧 wsdk Java 条目后的 PATH>
 ```
 
 它不会修改用户环境变量、`current` Junction 或其他终端。重复调用不会积累旧 wsdk Java PATH 项，也不会删除用户自行配置的外部 Java 路径。
+
+`use` 只接受已经安装且健康的 Selector；它不会自动下载或安装 JDK。请先执行 `wsdk install java <selector>`。
 
 `wsdk default java <selector>` 将 `current` Junction 安全切换到已安装且健康的 selector，并将当前 PowerShell 返回到稳定的 `current` 路径。安装第一个 JDK 时会自动设为默认；安装后续 JDK 不改变默认。
 

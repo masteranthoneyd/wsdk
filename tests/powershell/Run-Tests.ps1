@@ -23,11 +23,13 @@ try {
     Assert-Equal 'fake-version-output' ($ordinary -join '') 'Ordinary output was not preserved.'
     Assert-Equal 7 $LASTEXITCODE 'Ordinary exit code was not preserved.'
 
-    & wsdk use java temurin-21
+    $useOutput = @(& wsdk use java temurin-21)
+    Assert-Equal 0 $useOutput.Count 'use leaked environment JSON to output.'
     Assert-Equal 'C:\fake\jdk' $env:JAVA_HOME 'use did not apply JAVA_HOME.'
     Assert-Equal 'C:\fake\jdk\bin;C:\Windows' $env:PATH 'use did not apply PATH.'
 
-    & wsdk default java temurin-21
+    $defaultOutput = @(& wsdk default java temurin-21)
+    Assert-Equal 0 $defaultOutput.Count 'default leaked environment JSON to output.'
     Assert-Equal 'C:\fake\current' $env:JAVA_HOME 'default did not apply stable current JAVA_HOME.'
 
     $rejected = $false
