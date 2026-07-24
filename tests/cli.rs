@@ -1,5 +1,8 @@
 use assert_cmd::Command;
 use predicates::prelude::*;
+use tempfile::TempDir;
+use wsdk::domain::{InstallationRecord, JavaVersion, Selector};
+use wsdk::infrastructure::{StateStore, WsdkPaths};
 
 #[test]
 fn version_prints_the_package_version() {
@@ -95,4 +98,40 @@ fn malformed_selector_remains_an_invalid_input_error() {
         .assert()
         .code(2)
         .stderr(predicate::str::contains("Invalid Java selector"));
+}
+
+#[test]
+fn use_env_json_stdout_is_parseable_json_and_stderr_is_empty() {
+    let profile = TempDir::new().unwrap();
+    let paths = WsdkPaths::new(profile.path().join(".wsdk"));
+    paths.ensure_layout().unwrap();
+    let selector = "temurin-21".parse::<Selector>().unwrap();
+    let java_home = paths.candidate(&selector);
+    std::fs::create_dir_all(java_home.join("bin")).unwrap();
+    std::fs::write(java_home.join("bin/java.exe"), b"java").unwrap();
+    std::fs::write(java_home.join("bin/javac.exe"), b"javac").unwrap();
+    StateStore::new(paths)
+        .replace(&[InstallationRecord {
+            sdk: "java".to_owned(),
+            selector,
+            resolved_version: "21.0.8+9".parse::<JavaVersion>().unwrap(),
+            java_home,
+            source_url: "https://example.invalid/temurin.zip".to_owned(),
+            sha256: "a".repeat(64),
+            installed_at: "2026-07-24T00:00:00Z".to_owned(),
+        }])
+        .unwrap();
+
+    let output = Command::cargo_bin("wsdk")
+        .unwrap()
+        .env("USERPROFILE", profile.path())
+        .args(["use", "java", "temurin-21", "--env-json"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(json["set"]["JAVA_HOME"].is_string());
+    assert!(json["set"]["PATH"].is_string());
 }

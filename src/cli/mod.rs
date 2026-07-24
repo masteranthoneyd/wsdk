@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand};
+use indicatif::ProgressDrawTarget;
 
 use crate::application::{
     InstallService, ListRow, ListStatus, SessionSelection, current, list, set_default, uninstall,
@@ -65,7 +66,7 @@ pub fn run<I, S>(
     args: I,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
-    interactive_stderr: bool,
+    progress_draw_target: Option<ProgressDrawTarget>,
 ) -> Result<(), WsdkError>
 where
     I: IntoIterator<Item = S>,
@@ -113,11 +114,11 @@ where
             validate_sdk(&args.sdk)?;
             let selector = parse_selector(&args.selector)?;
             let paths = initialized_paths()?;
-            let progress = if interactive_stderr {
-                progress::CliInstallProgress::interactive(&selector.to_string())
-            } else {
-                progress::CliInstallProgress::plain(&selector.to_string(), stderr)
-            };
+            let progress = progress::CliInstallProgress::new(
+                &selector.to_string(),
+                stderr,
+                progress_draw_target,
+            );
             progress.resolving();
             let metadata =
                 MetadataService::new(paths.clone(), HttpFeedFetcher::new(FEED_URL)?).load()?;

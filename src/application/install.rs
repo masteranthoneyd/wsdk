@@ -15,11 +15,11 @@ pub trait Downloader {
 }
 
 pub trait DownloadProgress {
+    fn started(&self, total: Option<u64>);
     fn advanced(&self, downloaded: u64, total: Option<u64>);
 }
 
 pub trait InstallProgress: DownloadProgress {
-    fn download_started(&self, total: Option<u64>);
     fn verifying(&self);
     fn extracting(&self);
     fn completed(&self);
@@ -28,17 +28,18 @@ pub trait InstallProgress: DownloadProgress {
 pub struct NoDownloadProgress;
 
 impl DownloadProgress for NoDownloadProgress {
+    fn started(&self, _total: Option<u64>) {}
     fn advanced(&self, _downloaded: u64, _total: Option<u64>) {}
 }
 
 pub struct NoInstallProgress;
 
 impl DownloadProgress for NoInstallProgress {
+    fn started(&self, _total: Option<u64>) {}
     fn advanced(&self, _downloaded: u64, _total: Option<u64>) {}
 }
 
 impl InstallProgress for NoInstallProgress {
-    fn download_started(&self, _total: Option<u64>) {}
     fn verifying(&self) {}
     fn extracting(&self) {}
     fn completed(&self) {}
@@ -131,7 +132,6 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
         }
 
         let result = (|| {
-            progress.download_started(package.archive_size);
             self.downloader
                 .download(&package.download_url, &partial, progress)?;
             if let Some(expected) = package.archive_size {

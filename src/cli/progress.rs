@@ -17,37 +17,20 @@ pub(super) struct CliInstallProgress<'a> {
 
 enum Renderer<'a> {
     Plain(RefCell<&'a mut dyn Write>),
-    Interactive {
-        active: RefCell<Option<ProgressBar>>,
-        hidden: bool,
-    },
+    Interactive(ProgressBar),
 }
 
 impl<'a> CliInstallProgress<'a> {
-    pub(super) fn plain(selector: &str, stderr: &'a mut dyn Write) -> Self {
+    pub(super) fn new(
+        selector: &str,
+        stderr: &'a mut dyn Write,
+        draw_target: Option<ProgressDrawTarget>,
+    ) -> Self {
         Self {
             selector: selector.to_owned(),
-            renderer: Renderer::Plain(RefCell::new(stderr)),
-        }
-    }
-
-    pub(super) fn interactive(selector: &str) -> Self {
-        Self {
-            selector: selector.to_owned(),
-            renderer: Renderer::Interactive {
-                active: RefCell::new(None),
-                hidden: false,
-            },
-        }
-    }
-
-    #[cfg(test)]
-    fn interactive_hidden(selector: &str) -> Self {
-        Self {
-            selector: selector.to_owned(),
-            renderer: Renderer::Interactive {
-                active: RefCell::new(None),
-                hidden: true,
+            renderer: match draw_target {
+                Some(target) => Renderer::Interactive(ProgressBar::with_draw_target(None, target)),
+                None => Renderer::Plain(RefCell::new(stderr)),
             },
         }
     }
@@ -67,48 +50,27 @@ impl<'a> CliInstallProgress<'a> {
             Renderer::Plain(writer) => {
                 let _ = writeln!(writer.borrow_mut(), "{message}");
             }
-            Renderer::Interactive { active, hidden } => {
-                clear_active(active);
-                let line = ProgressBar::with_draw_target(None, draw_target(*hidden));
-                line.println(message.to_string());
-                line.finish_and_clear();
+            Renderer::Interactive(progress) => {
+                progress.finish_and_clear();
+                progress.println(message.to_string());
             }
         }
     }
 }
 
 impl DownloadProgress for CliInstallProgress<'_> {
+    fn started(&self, total: Option<u64>) {
+        self.download_started(total);
+    }
+
     fn advanced(&self, downloaded: u64, _total: Option<u64>) {
-        if let Renderer::Interactive { active, .. } = &self.renderer
-            && let Some(progress) = active.borrow().as_ref()
-        {
+        if let Renderer::Interactive(progress) = &self.renderer {
             progress.set_position(downloaded);
         }
     }
 }
 
 impl InstallProgress for CliInstallProgress<'_> {
-    fn download_started(&self, total: Option<u64>) {
-        match &self.renderer {
-            Renderer::Plain(writer) => {
-                let _ = writeln!(writer.borrow_mut(), "Downloading {}...", self.selector);
-            }
-            Renderer::Interactive { active, hidden } => {
-                clear_active(active);
-                let progress = match total {
-                    Some(total) => ProgressBar::new(total).with_style(known_style()),
-                    None => {
-                        let progress = ProgressBar::new_spinner().with_style(unknown_style());
-                        progress.enable_steady_tick(Duration::from_millis(100));
-                        progress
-                    }
-                };
-                progress.set_draw_target(draw_target(*hidden));
-                *active.borrow_mut() = Some(progress);
-            }
-        }
-    }
-
     fn verifying(&self) {
         self.phase(format_args!("Verifying checksum..."));
     }
@@ -118,31 +80,41 @@ impl InstallProgress for CliInstallProgress<'_> {
     }
 
     fn completed(&self) {
-        if let Renderer::Interactive { active, .. } = &self.renderer {
-            clear_active(active);
+        if let Renderer::Interactive(progress) = &self.renderer {
+            progress.finish_and_clear();
+        }
+    }
+}
+
+impl CliInstallProgress<'_> {
+    fn download_started(&self, total: Option<u64>) {
+        match &self.renderer {
+            Renderer::Plain(writer) => {
+                let _ = writeln!(writer.borrow_mut(), "Downloading {}...", self.selector);
+            }
+            Renderer::Interactive(progress) => {
+                progress.reset();
+                match total {
+                    Some(total) => {
+                        progress.set_length(total);
+                        progress.set_style(known_style());
+                    }
+                    None => {
+                        progress.unset_length();
+                        progress.set_style(unknown_style());
+                        progress.enable_steady_tick(Duration::from_millis(100));
+                    }
+                }
+            }
         }
     }
 }
 
 impl Drop for CliInstallProgress<'_> {
     fn drop(&mut self) {
-        if let Renderer::Interactive { active, .. } = &self.renderer {
-            clear_active(active);
+        if let Renderer::Interactive(progress) = &self.renderer {
+            progress.finish_and_clear();
         }
-    }
-}
-
-fn clear_active(active: &RefCell<Option<ProgressBar>>) {
-    if let Some(progress) = active.borrow_mut().take() {
-        progress.finish_and_clear();
-    }
-}
-
-fn draw_target(hidden: bool) -> ProgressDrawTarget {
-    if hidden {
-        ProgressDrawTarget::hidden()
-    } else {
-        ProgressDrawTarget::stderr_with_hz(10)
     }
 }
 
@@ -163,15 +135,16 @@ mod tests {
     use std::io::{self, Write};
 
     use crate::application::{DownloadProgress, InstallProgress};
+    use indicatif::ProgressDrawTarget;
 
     use super::{CliInstallProgress, KNOWN_TEMPLATE, Renderer, UNKNOWN_TEMPLATE};
 
     fn render_plain(total: Option<u64>) -> Vec<u8> {
         let mut output = Vec::new();
         {
-            let progress = CliInstallProgress::plain("temurin-21", &mut output);
+            let progress = CliInstallProgress::new("temurin-21", &mut output, None);
             progress.resolving();
-            progress.download_started(total);
+            progress.started(total);
             progress.advanced(512, total);
             progress.verifying();
             progress.extracting();
@@ -206,7 +179,7 @@ mod tests {
     fn cached_metadata_notice_uses_the_injected_diagnostic_writer() {
         let mut stderr = Vec::new();
         {
-            let progress = CliInstallProgress::plain("temurin-21", &mut stderr);
+            let progress = CliInstallProgress::new("temurin-21", &mut stderr, None);
             progress.cached_metadata_notice();
         }
 
@@ -231,10 +204,10 @@ mod tests {
     #[test]
     fn renderer_failures_are_best_effort() {
         let mut writer = FailingWriter;
-        let progress = CliInstallProgress::plain("temurin-21", &mut writer);
+        let progress = CliInstallProgress::new("temurin-21", &mut writer, None);
 
         progress.resolving();
-        progress.download_started(Some(1024));
+        progress.started(Some(1024));
         progress.advanced(512, Some(1024));
         progress.verifying();
         progress.extracting();
@@ -255,35 +228,39 @@ mod tests {
 
     #[test]
     fn interactive_known_total_tracks_position_and_clears_before_phase() {
-        let progress = CliInstallProgress::interactive_hidden("temurin-21");
-        progress.download_started(Some(1024));
+        let mut stderr = Vec::new();
+        let progress = CliInstallProgress::new(
+            "temurin-21",
+            &mut stderr,
+            Some(ProgressDrawTarget::hidden()),
+        );
+        progress.started(Some(1024));
         progress.advanced(512, Some(1024));
 
-        let Renderer::Interactive { active, .. } = &progress.renderer else {
+        let Renderer::Interactive(bar) = &progress.renderer else {
             panic!("expected interactive renderer");
         };
-        {
-            let active = active.borrow();
-            let bar = active.as_ref().unwrap();
-            assert_eq!(bar.length(), Some(1024));
-            assert_eq!(bar.position(), 512);
-        }
+        assert_eq!(bar.length(), Some(1024));
+        assert_eq!(bar.position(), 512);
 
         progress.verifying();
-        assert!(active.borrow().is_none());
+        assert!(bar.is_finished());
     }
 
     #[test]
     fn interactive_unknown_total_uses_spinner_without_length() {
-        let progress = CliInstallProgress::interactive_hidden("temurin-21");
-        progress.download_started(None);
+        let mut stderr = Vec::new();
+        let progress = CliInstallProgress::new(
+            "temurin-21",
+            &mut stderr,
+            Some(ProgressDrawTarget::hidden()),
+        );
+        progress.started(None);
         progress.advanced(512, None);
 
-        let Renderer::Interactive { active, .. } = &progress.renderer else {
+        let Renderer::Interactive(bar) = &progress.renderer else {
             panic!("expected interactive renderer");
         };
-        let active = active.borrow();
-        let bar = active.as_ref().unwrap();
         assert_eq!(bar.length(), None);
         assert_eq!(bar.position(), 512);
     }

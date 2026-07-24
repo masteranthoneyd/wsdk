@@ -8,16 +8,18 @@ pub mod provider;
 use std::ffi::OsString;
 use std::io::Write;
 
+use indicatif::ProgressDrawTarget;
+
 pub fn run<I>(
     args: I,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
-    interactive_stderr: bool,
+    progress_draw_target: Option<ProgressDrawTarget>,
 ) -> i32
 where
     I: IntoIterator<Item = OsString>,
 {
-    match cli::run(args, stdout, stderr, interactive_stderr) {
+    match cli::run(args, stdout, stderr, progress_draw_target) {
         Ok(()) => 0,
         Err(error) => {
             let _ = writeln!(stderr, "{error}");
@@ -41,7 +43,7 @@ mod tests {
             [OsString::from("wsdk"), OsString::from("version")],
             &mut stdout,
             &mut stderr,
-            false,
+            None,
         );
 
         assert_eq!(code, 0);
@@ -58,7 +60,7 @@ mod tests {
             [OsString::from("wsdk"), OsString::from("unknown")],
             &mut stdout,
             &mut stderr,
-            false,
+            None,
         );
 
         assert_eq!(code, 2);

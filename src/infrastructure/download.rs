@@ -52,6 +52,7 @@ impl Downloader for HttpDownloader {
             ));
         }
         let expected = response.content_length();
+        progress.started(expected);
         let mut output = File::create(destination)
             .map_err(|error| WsdkError::Access(format!("Cannot create download file: {error}")))?;
         let actual = copy_with_progress(&mut response, &mut output, expected, progress)
@@ -163,6 +164,8 @@ mod tests {
     }
 
     impl DownloadProgress for RecordingProgress {
+        fn started(&self, _total: Option<u64>) {}
+
         fn advanced(&self, downloaded: u64, total: Option<u64>) {
             self.updates.borrow_mut().push((downloaded, total));
         }

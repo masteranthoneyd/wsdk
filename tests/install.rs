@@ -34,6 +34,12 @@ enum InstallEvent {
 }
 
 impl DownloadProgress for RecordingInstallProgress {
+    fn started(&self, total: Option<u64>) {
+        self.events
+            .borrow_mut()
+            .push(InstallEvent::DownloadStarted(total));
+    }
+
     fn advanced(&self, downloaded: u64, total: Option<u64>) {
         self.events
             .borrow_mut()
@@ -42,12 +48,6 @@ impl DownloadProgress for RecordingInstallProgress {
 }
 
 impl InstallProgress for RecordingInstallProgress {
-    fn download_started(&self, total: Option<u64>) {
-        self.events
-            .borrow_mut()
-            .push(InstallEvent::DownloadStarted(total));
-    }
-
     fn verifying(&self) {
         self.events.borrow_mut().push(InstallEvent::Verifying);
     }
@@ -70,7 +70,9 @@ impl Downloader for CopyDownloader {
     ) -> Result<(), WsdkError> {
         self.calls.set(self.calls.get() + 1);
         let downloaded = fs::copy(&self.source, destination).unwrap();
-        progress.advanced(downloaded, Some(downloaded));
+        let response_total = Some(downloaded + 17);
+        progress.started(response_total);
+        progress.advanced(downloaded, response_total);
         Ok(())
     }
 }
@@ -170,12 +172,40 @@ fn installs_to_final_slot_then_records_state_and_sets_first_default() {
     assert_eq!(
         *progress.events.borrow(),
         vec![
-            InstallEvent::DownloadStarted(Some(archive_len)),
-            InstallEvent::Advanced(archive_len, Some(archive_len)),
+            InstallEvent::DownloadStarted(Some(archive_len + 17)),
+            InstallEvent::Advanced(archive_len, Some(archive_len + 17)),
             InstallEvent::Verifying,
             InstallEvent::Extracting,
             InstallEvent::Completed,
         ]
+    );
+}
+
+#[test]
+fn missing_feed_size_still_uses_downloader_response_total() {
+    let temp = TempDir::new().unwrap();
+    let archive = temp.path().join("source.zip");
+    create_jdk_zip(&archive);
+    let paths = WsdkPaths::new(temp.path().join(".wsdk"));
+    let downloader = CopyDownloader {
+        source: archive.clone(),
+        calls: Cell::new(0),
+    };
+    let defaults = FakeDefault::default();
+    let progress = RecordingInstallProgress::default();
+    let mut record = package(&archive, "0".repeat(64));
+    record.archive_size = None;
+
+    let _ = InstallService::new(paths, &downloader, &defaults).install(
+        &Selector::from_str("temurin-21").unwrap(),
+        &[record],
+        &progress,
+    );
+
+    let archive_len = fs::metadata(&archive).unwrap().len();
+    assert_eq!(
+        progress.events.borrow().first(),
+        Some(&InstallEvent::DownloadStarted(Some(archive_len + 17)))
     );
 }
 
