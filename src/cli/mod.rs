@@ -110,8 +110,11 @@ where
                 MetadataService::new(paths.clone(), HttpFeedFetcher::new(FEED_URL)?).load()?;
             let downloader = HttpDownloader::new()?;
             let defaults = JunctionController::new(paths.clone());
-            let outcome = InstallService::new(paths, &downloader, &defaults)
-                .install(&selector, &metadata.packages)?;
+            let outcome = InstallService::new(paths, &downloader, &defaults).install(
+                &selector,
+                &metadata.packages,
+                &crate::application::NoDownloadProgress,
+            )?;
             if outcome.already_installed {
                 write_line(
                     stdout,

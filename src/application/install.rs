@@ -6,7 +6,22 @@ use crate::error::WsdkError;
 use crate::infrastructure::{MutationLock, StateStore, WsdkPaths, extract_jdk_zip, verify_sha256};
 
 pub trait Downloader {
-    fn download(&self, url: &str, destination: &Path) -> Result<(), WsdkError>;
+    fn download(
+        &self,
+        url: &str,
+        destination: &Path,
+        progress: &dyn DownloadProgress,
+    ) -> Result<(), WsdkError>;
+}
+
+pub trait DownloadProgress {
+    fn advanced(&self, downloaded: u64, total: Option<u64>);
+}
+
+pub struct NoDownloadProgress;
+
+impl DownloadProgress for NoDownloadProgress {
+    fn advanced(&self, _downloaded: u64, _total: Option<u64>) {}
 }
 
 pub trait DefaultController {
@@ -40,6 +55,7 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
         &self,
         selector: &Selector,
         packages: &[PackageRecord],
+        progress: &dyn DownloadProgress,
     ) -> Result<InstallOutcome, WsdkError> {
         self.paths.ensure_layout()?;
         let _lock = MutationLock::acquire(&self.paths)?;
@@ -95,7 +111,8 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
         }
 
         let result = (|| {
-            self.downloader.download(&package.download_url, &partial)?;
+            self.downloader
+                .download(&package.download_url, &partial, progress)?;
             if let Some(expected) = package.archive_size {
                 let actual = fs::metadata(&partial).map_err(access_error)?.len();
                 if actual != expected {

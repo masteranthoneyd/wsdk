@@ -5,7 +5,9 @@ use std::str::FromStr;
 
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
-use wsdk::application::{DefaultController, Downloader, InstallService};
+use wsdk::application::{
+    DefaultController, DownloadProgress, Downloader, InstallService, NoDownloadProgress,
+};
 use wsdk::domain::{Distribution, JavaVersion, PackageRecord, Selector};
 use wsdk::error::WsdkError;
 use wsdk::infrastructure::{StateStore, WsdkPaths};
@@ -16,10 +18,27 @@ struct CopyDownloader {
     calls: Cell<u32>,
 }
 
+#[derive(Default)]
+struct RecordingDownloadProgress {
+    updates: RefCell<Vec<(u64, Option<u64>)>>,
+}
+
+impl DownloadProgress for RecordingDownloadProgress {
+    fn advanced(&self, downloaded: u64, total: Option<u64>) {
+        self.updates.borrow_mut().push((downloaded, total));
+    }
+}
+
 impl Downloader for CopyDownloader {
-    fn download(&self, _url: &str, destination: &std::path::Path) -> Result<(), WsdkError> {
+    fn download(
+        &self,
+        _url: &str,
+        destination: &std::path::Path,
+        progress: &dyn DownloadProgress,
+    ) -> Result<(), WsdkError> {
         self.calls.set(self.calls.get() + 1);
-        fs::copy(&self.source, destination).unwrap();
+        let downloaded = fs::copy(&self.source, destination).unwrap();
+        progress.advanced(downloaded, Some(downloaded));
         Ok(())
     }
 }
@@ -96,12 +115,14 @@ fn installs_to_final_slot_then_records_state_and_sets_first_default() {
         calls: Cell::new(0),
     };
     let defaults = FakeDefault::default();
+    let progress = RecordingDownloadProgress::default();
     let service = InstallService::new(paths.clone(), &downloader, &defaults);
 
     let outcome = service
         .install(
             &Selector::from_str("temurin-21").unwrap(),
             &[package(&archive, sha)],
+            &progress,
         )
         .unwrap();
 
@@ -113,6 +134,11 @@ fn installs_to_final_slot_then_records_state_and_sets_first_default() {
             .is_file()
     );
     assert_eq!(StateStore::new(paths).load().unwrap(), vec![outcome.record]);
+    let archive_len = fs::metadata(&archive).unwrap().len();
+    assert_eq!(
+        progress.updates.borrow().last(),
+        Some(&(archive_len, Some(archive_len)))
+    );
 }
 
 #[test]
@@ -129,10 +155,14 @@ fn already_installed_selector_does_not_download_or_upgrade() {
     let service = InstallService::new(paths, &downloader, &defaults);
     let selector = Selector::from_str("temurin-21").unwrap();
     service
-        .install(&selector, &[package(&archive, sha.clone())])
+        .install(
+            &selector,
+            &[package(&archive, sha.clone())],
+            &NoDownloadProgress,
+        )
         .unwrap();
     let outcome = service
-        .install(&selector, &[package(&archive, sha)])
+        .install(&selector, &[package(&archive, sha)], &NoDownloadProgress)
         .unwrap();
     assert!(outcome.already_installed);
     assert_eq!(downloader.calls.get(), 1);
@@ -152,7 +182,11 @@ fn checksum_failure_leaves_no_final_directory_or_state() {
     let selector = Selector::from_str("temurin-21").unwrap();
     assert!(
         InstallService::new(paths.clone(), &downloader, &defaults)
-            .install(&selector, &[package(&archive, "0".repeat(64))])
+            .install(
+                &selector,
+                &[package(&archive, "0".repeat(64))],
+                &NoDownloadProgress,
+            )
             .is_err()
     );
     assert!(!paths.candidate(&selector).exists());
@@ -177,6 +211,7 @@ fn second_install_does_not_change_existing_default() {
         .install(
             &Selector::from_str("temurin-21").unwrap(),
             &[package(&archive, sha)],
+            &NoDownloadProgress,
         )
         .unwrap();
     assert!(!outcome.became_default);
@@ -201,6 +236,7 @@ fn unsupported_selector_is_actionable_and_does_not_download() {
         .install(
             &Selector::from_str("temurin-17").unwrap(),
             &[package(&archive, sha)],
+            &NoDownloadProgress,
         )
         .unwrap_err();
     assert_eq!(error.exit_code(), 3);
@@ -224,7 +260,7 @@ fn first_default_failure_rolls_back_state_and_final_directory() {
     let selector = Selector::from_str("temurin-21").unwrap();
     assert!(
         InstallService::new(paths.clone(), &downloader, &defaults)
-            .install(&selector, &[package(&archive, sha)])
+            .install(&selector, &[package(&archive, sha)], &NoDownloadProgress,)
             .is_err()
     );
     assert!(!paths.candidate(&selector).exists());
