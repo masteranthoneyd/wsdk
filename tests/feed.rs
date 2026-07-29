@@ -3,10 +3,7 @@ use wsdk::provider::jetbrains::parse_packages;
 
 #[test]
 fn maps_only_explicitly_supported_windows_x64_ga_zip_packages() {
-    let packages = parse_packages(include_bytes!(
-        "../src/provider/jetbrains/fixtures/eligible.json"
-    ))
-    .unwrap();
+    let packages = parse_packages(include_bytes!("fixtures/jetbrains/eligible.json")).unwrap();
 
     assert_eq!(packages.len(), 8);
     assert!(Distribution::ALL.iter().all(|distribution| {
@@ -26,10 +23,7 @@ fn maps_only_explicitly_supported_windows_x64_ga_zip_packages() {
 
 #[test]
 fn maps_legacy_feed_name_to_java_8_selector_semantics() {
-    let packages = parse_packages(include_bytes!(
-        "../src/provider/jetbrains/fixtures/eligible.json"
-    ))
-    .unwrap();
+    let packages = parse_packages(include_bytes!("fixtures/jetbrains/eligible.json")).unwrap();
     let java8 = packages
         .iter()
         .find(|package| package.distribution == Distribution::Temurin && package.java_major == 8)
@@ -40,19 +34,13 @@ fn maps_legacy_feed_name_to_java_8_selector_semantics() {
 
 #[test]
 fn excludes_unlisted_products_platforms_and_preview_builds() {
-    let packages = parse_packages(include_bytes!(
-        "../src/provider/jetbrains/fixtures/excluded.json"
-    ))
-    .unwrap();
+    let packages = parse_packages(include_bytes!("fixtures/jetbrains/excluded.json")).unwrap();
     assert!(packages.is_empty());
 }
 
 #[test]
 fn chooses_highest_parsed_version_for_each_distribution_and_major() {
-    let packages = parse_packages(include_bytes!(
-        "../src/provider/jetbrains/fixtures/eligible.json"
-    ))
-    .unwrap();
+    let packages = parse_packages(include_bytes!("fixtures/jetbrains/eligible.json")).unwrap();
     let temurin = packages
         .iter()
         .find(|package| package.distribution == Distribution::Temurin && package.java_major == 21)
@@ -62,10 +50,5 @@ fn chooses_highest_parsed_version_for_each_distribution_and_major() {
 
 #[test]
 fn rejects_malformed_or_security_incomplete_feed_data() {
-    assert!(
-        parse_packages(include_bytes!(
-            "../src/provider/jetbrains/fixtures/malformed.json"
-        ))
-        .is_err()
-    );
+    assert!(parse_packages(include_bytes!("fixtures/jetbrains/malformed.json")).is_err());
 }

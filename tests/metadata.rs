@@ -4,7 +4,7 @@ use tempfile::TempDir;
 use wsdk::error::WsdkError;
 use wsdk::infrastructure::{FeedFetcher, MetadataService, MetadataSource, WsdkPaths};
 
-const VALID: &[u8] = include_bytes!("../src/provider/jetbrains/fixtures/eligible.json");
+const VALID: &[u8] = include_bytes!("fixtures/jetbrains/eligible.json");
 
 struct FakeFetcher(Result<Vec<u8>, &'static str>);
 
