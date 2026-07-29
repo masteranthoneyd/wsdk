@@ -47,7 +47,7 @@ mod tests {
         );
 
         assert_eq!(code, 0);
-        assert_eq!(String::from_utf8(stdout).unwrap(), "wsdk 0.1.0\n");
+        assert_eq!(String::from_utf8(stdout).unwrap(), "wsdk 0.2.0\n");
         assert!(stderr.is_empty());
     }
 

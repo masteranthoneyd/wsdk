@@ -1,5 +1,6 @@
 mod install;
 mod lifecycle;
+pub mod maven;
 
 pub use install::{
     DefaultController, DownloadProgress, Downloader, InstallOutcome, InstallProgress,

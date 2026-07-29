@@ -22,6 +22,8 @@ V1 只支持 Windows PowerShell 5.1 和 PowerShell 7+，只支持 Java，不需�
 ```powershell
 wsdk list java
 wsdk install java temurin-21
+wsdk list maven
+wsdk install maven 3.9
 wsdk use java microsoft-17
 wsdk default java temurin-21
 wsdk current java
@@ -114,6 +116,30 @@ cargo build --release --target x86_64-pc-windows-msvc
 ```
 
 ## 构建 Windows 安装程序
+
+可以在仓库根目录使用构建脚本一次性重新生成 release 二进制和安装程序：
+
+```powershell
+.\build.ps1
+```
+
+如果当前 PowerShell 执行策略禁止直接运行本地脚本，可以仅为本次构建进程绕过：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+如需在构建前运行 Rust 与 PowerShell 测试：
+
+```powershell
+.\build.ps1 -RunTests
+```
+
+脚本会自动查找 Inno Setup 6/7。使用非默认安装位置时，可以显式指定编译器：
+
+```powershell
+.\build.ps1 -IsccPath 'D:\Tools\Inno Setup 6\ISCC.exe'
+```
 
 构建环境需要：
 

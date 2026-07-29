@@ -2,7 +2,7 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::TempDir;
 use wsdk::domain::{InstallationRecord, JavaVersion, Selector};
-use wsdk::infrastructure::{StateStore, WsdkPaths};
+use wsdk::infrastructure::{JunctionController, StateStore, WsdkPaths};
 
 #[test]
 fn version_prints_the_package_version() {
@@ -11,7 +11,7 @@ fn version_prints_the_package_version() {
         .arg("version")
         .assert()
         .success()
-        .stdout(predicate::str::contains("wsdk 0.1.0"));
+        .stdout(predicate::str::contains("wsdk 0.2.0"));
 }
 
 #[test]
@@ -53,9 +53,9 @@ fn every_v1_command_has_successful_help() {
 }
 
 #[test]
-fn sdk_commands_reject_any_sdk_other_than_java() {
+fn sdk_commands_reject_unknown_sdk() {
     for command in ["list", "install", "use", "default", "current", "uninstall"] {
-        let mut args = vec![command, "maven"];
+        let mut args = vec![command, "gradle"];
         if matches!(command, "install" | "use" | "default" | "uninstall") {
             args.push("temurin-21");
         }
@@ -70,13 +70,15 @@ fn sdk_commands_reject_any_sdk_other_than_java() {
 }
 
 #[test]
-fn environment_json_flag_is_limited_to_use_and_default() {
+fn current_env_json_is_limited_to_maven() {
     Command::cargo_bin("wsdk")
         .unwrap()
         .args(["current", "java", "--env-json"])
         .assert()
         .code(2)
-        .stderr(predicate::str::contains("unexpected argument"));
+        .stderr(predicate::str::contains(
+            "--env-json is only supported by current maven",
+        ));
 }
 
 #[test]
@@ -134,4 +136,54 @@ fn use_env_json_stdout_is_parseable_json_and_stderr_is_empty() {
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(json["set"]["JAVA_HOME"].is_string());
     assert!(json["set"]["PATH"].is_string());
+}
+
+#[test]
+fn current_maven_env_json_returns_the_stable_default_environment() {
+    let profile = TempDir::new().unwrap();
+    let paths = WsdkPaths::new(profile.path().join(".wsdk"));
+    paths.ensure_layout().unwrap();
+    let home = paths.maven_candidate("3.9");
+    std::fs::create_dir_all(home.join("bin")).unwrap();
+    std::fs::write(home.join("bin/mvn.cmd"), b"mvn").unwrap();
+    std::fs::write(home.join("bin/mvnDebug.cmd"), b"mvnDebug").unwrap();
+    std::fs::write(
+        paths.maven_installations_file(),
+        serde_json::json!({
+            "schema_version": 1,
+            "installations": [{
+                "selector": "3.9",
+                "version": "3.9.16",
+                "home": home,
+                "source_url": "https://example.invalid/apache-maven.zip",
+                "sha512": "a".repeat(128)
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    JunctionController::new(paths.clone())
+        .set_maven_default("3.9", &paths.maven_candidate("3.9"))
+        .unwrap();
+
+    let output = Command::cargo_bin("wsdk")
+        .unwrap()
+        .env("USERPROFILE", profile.path())
+        .args(["current", "maven", "--env-json"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        json["set"]["MAVEN_HOME"],
+        paths.maven_current().to_string_lossy().as_ref()
+    );
+    assert!(
+        json["set"]["PATH"]
+            .as_str()
+            .unwrap()
+            .contains("maven\\current\\bin")
+    );
 }

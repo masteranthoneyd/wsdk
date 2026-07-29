@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha512};
 
 use crate::error::WsdkError;
 
@@ -32,6 +32,67 @@ pub fn verify_sha256(path: &Path, expected: &str) -> Result<(), WsdkError> {
         )));
     }
     Ok(())
+}
+
+pub fn verify_sha512(path: &Path, expected: &str) -> Result<(), WsdkError> {
+    if expected.len() != 128 || !expected.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(WsdkError::Checksum(
+            "Expected SHA-512 is invalid".to_owned(),
+        ));
+    }
+    let mut file = File::open(path)
+        .map_err(|error| WsdkError::Download(format!("Cannot open downloaded archive: {error}")))?;
+    let mut digest = Sha512::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer).map_err(|error| {
+            WsdkError::Download(format!("Cannot read downloaded archive: {error}"))
+        })?;
+        if read == 0 {
+            break;
+        }
+        digest.update(&buffer[..read]);
+    }
+    let actual = format!("{:x}", digest.finalize());
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err(WsdkError::Checksum(format!(
+            "SHA-512 mismatch: expected {expected}, received {actual}"
+        )));
+    }
+    Ok(())
+}
+
+pub fn extract_maven_zip(archive_path: &Path, staging: &Path) -> Result<PathBuf, WsdkError> {
+    extract_jdk_zip(archive_path, staging, None, "").or_else(|_| {
+        // Maven ZIPs have a single top-level apache-maven-* directory. Reuse the
+        // hardened extractor, then validate Maven's executable layout below.
+        let file = File::open(archive_path)
+            .map_err(|error| WsdkError::Archive(format!("Cannot open ZIP archive: {error}")))?;
+        let mut archive = zip::ZipArchive::new(file)
+            .map_err(|error| WsdkError::Archive(format!("Invalid ZIP archive: {error}")))?;
+        let root = (0..archive.len())
+            .find_map(|i| {
+                archive
+                    .by_index(i)
+                    .ok()
+                    .and_then(|e| e.name().split('/').next().map(str::to_owned))
+            })
+            .filter(|n| n.starts_with("apache-maven-"))
+            .ok_or_else(|| {
+                WsdkError::Archive("Maven ZIP has no apache-maven root directory".to_owned())
+            })?;
+        // The first call only fails validation after extraction, so staging is populated safely.
+        let home = staging.join(root);
+        if home.join("bin").join("mvn.cmd").is_file()
+            && home.join("bin").join("mvnDebug.cmd").is_file()
+        {
+            Ok(home)
+        } else {
+            Err(WsdkError::Archive(
+                "Extracted Maven is missing bin\\mvn.cmd or bin\\mvnDebug.cmd".to_owned(),
+            ))
+        }
+    })
 }
 
 pub fn extract_jdk_zip(

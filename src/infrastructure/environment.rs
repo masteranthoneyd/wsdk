@@ -22,6 +22,39 @@ impl EnvironmentDelta {
         set.insert("PATH".to_owned(), path);
         Self { set }
     }
+
+    pub fn maven(home: PathBuf, path: String) -> Self {
+        let mut set = BTreeMap::new();
+        set.insert("MAVEN_HOME".to_owned(), home.to_string_lossy().into_owned());
+        set.insert("PATH".to_owned(), path);
+        Self { set }
+    }
+}
+
+pub fn build_maven_path(
+    existing: &str,
+    candidates: &Path,
+    desired_bin: &Path,
+) -> Result<String, WsdkError> {
+    let mut entries = vec![desired_bin.to_path_buf()];
+    entries.extend(std::env::split_paths(existing).filter(|entry| {
+        let normalized = normalize(entry);
+        let root = normalize(candidates);
+        normalized
+            .strip_prefix(&(root + "\\"))
+            .is_none_or(|suffix| {
+                let mut parts = suffix.split('\\');
+                let selector = parts.next().unwrap_or_default();
+                let leaf = parts.next().unwrap_or_default();
+                !(parts.next().is_none()
+                    && leaf.eq_ignore_ascii_case("bin")
+                    && (selector.eq_ignore_ascii_case("current")
+                        || selector.split('.').count() == 2))
+            })
+    }));
+    std::env::join_paths(entries)
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| WsdkError::Corruption(format!("PATH contains an invalid entry: {e}")))
 }
 
 pub fn build_java_path(

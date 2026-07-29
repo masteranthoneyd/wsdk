@@ -18,7 +18,9 @@ function Assert-WsdkEnvironmentDelta {
         throw 'wsdk returned an invalid environment delta.'
     }
     $names = @($Delta.set.PSObject.Properties.Name | Sort-Object)
-    if ($names.Count -ne 2 -or $names[0] -ne 'JAVA_HOME' -or $names[1] -ne 'PATH') {
+    $isJava = $names.Count -eq 2 -and $names[0] -eq 'JAVA_HOME' -and $names[1] -eq 'PATH'
+    $isMaven = $names.Count -eq 2 -and $names[0] -eq 'MAVEN_HOME' -and $names[1] -eq 'PATH'
+    if (-not ($isJava -or $isMaven)) {
         throw 'wsdk returned unsupported environment assignments.'
     }
     foreach ($name in $names) {
@@ -26,6 +28,20 @@ function Assert-WsdkEnvironmentDelta {
             throw "wsdk returned a non-string value for $name."
         }
     }
+}
+
+function Set-WsdkProcessEnvironment {
+    param([Parameter(Mandatory = $true)] $Delta)
+
+    Assert-WsdkEnvironmentDelta -Delta $Delta
+    $names = @($Delta.set.PSObject.Properties.Name)
+    if ($names -contains 'JAVA_HOME') {
+        [Environment]::SetEnvironmentVariable('JAVA_HOME', $Delta.set.JAVA_HOME, 'Process')
+    }
+    if ($names -contains 'MAVEN_HOME') {
+        [Environment]::SetEnvironmentVariable('MAVEN_HOME', $Delta.set.MAVEN_HOME, 'Process')
+    }
+    [Environment]::SetEnvironmentVariable('PATH', $Delta.set.PATH, 'Process')
 }
 
 function global:wsdk {
@@ -36,7 +52,7 @@ function global:wsdk {
     )
 
     $executable = Get-WsdkExecutable
-    if ($ArgumentList.Count -gt 0 -and $ArgumentList[0] -in @('use', 'default')) {
+    if ($ArgumentList.Count -gt 1 -and $ArgumentList[0] -in @('use', 'default') -and $ArgumentList[1] -in @('java', 'maven')) {
         $nativeArguments = @($ArgumentList) + '--env-json'
         $output = @(& $executable @nativeArguments)
         $exitCode = $LASTEXITCODE
@@ -49,9 +65,27 @@ function global:wsdk {
         catch {
             throw 'wsdk returned invalid environment JSON.'
         }
-        Assert-WsdkEnvironmentDelta -Delta $delta
-        [Environment]::SetEnvironmentVariable('JAVA_HOME', $delta.set.JAVA_HOME, 'Process')
-        [Environment]::SetEnvironmentVariable('PATH', $delta.set.PATH, 'Process')
+        Set-WsdkProcessEnvironment -Delta $delta
+        return
+    }
+
+    if ($ArgumentList.Count -eq 3 -and $ArgumentList[0] -eq 'install' -and $ArgumentList[1] -eq 'maven') {
+        & $executable @ArgumentList
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -ne 0 -or $env:MAVEN_HOME) {
+            return
+        }
+        try {
+            $deltaOutput = @(& $executable current maven --env-json)
+            if ($LASTEXITCODE -ne 0) {
+                throw 'wsdk could not resolve the default Maven environment.'
+            }
+            $delta = ($deltaOutput -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            throw 'wsdk returned invalid Maven environment JSON.'
+        }
+        Set-WsdkProcessEnvironment -Delta $delta
         return
     }
 

@@ -15,4 +15,12 @@ if "%1"=="default" (
   echo {"set":{"JAVA_HOME":"C:\\fake\\current","PATH":"C:\\fake\\current\\bin;C:\\Windows"}}
   exit /b 0
 )
+if "%1"=="install" if "%2"=="maven" (
+  echo Installed Maven %3; it is now the default.
+  exit /b 0
+)
+if "%1"=="current" if "%2"=="maven" if "%3"=="--env-json" (
+  echo {"set":{"MAVEN_HOME":"C:\\fake\\maven","PATH":"C:\\fake\\maven\\bin;C:\\Windows"}}
+  exit /b 0
+)
 exit /b 0

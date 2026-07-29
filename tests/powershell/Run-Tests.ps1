@@ -12,6 +12,7 @@ $module = Join-Path $repoRoot 'shell\Wsdk.PowerShell.psm1'
 $fake = Join-Path $PSScriptRoot 'fake-wsdk.cmd'
 $oldExecutable = $env:WSDK_EXECUTABLE
 $oldJavaHome = $env:JAVA_HOME
+$oldMavenHome = $env:MAVEN_HOME
 $oldPath = $env:PATH
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('wsdk-tests-' + [guid]::NewGuid().ToString('N'))
 
@@ -31,6 +32,12 @@ try {
     $defaultOutput = @(& wsdk default java temurin-21)
     Assert-Equal 0 $defaultOutput.Count 'default leaked environment JSON to output.'
     Assert-Equal 'C:\fake\current' $env:JAVA_HOME 'default did not apply stable current JAVA_HOME.'
+
+    $env:MAVEN_HOME = $null
+    $installMavenOutput = @(& wsdk install maven 3.9)
+    Assert-Equal 'Installed Maven 3.9; it is now the default.' ($installMavenOutput -join '') 'Maven install output was not preserved.'
+    Assert-Equal 'C:\fake\maven' $env:MAVEN_HOME 'First Maven install did not apply MAVEN_HOME.'
+    Assert-Equal 'C:\fake\maven\bin;C:\Windows' $env:PATH 'First Maven install did not apply Maven bin to PATH.'
 
     $rejected = $false
     try {
@@ -59,11 +66,12 @@ try {
     Assert-Equal "# user content`r`n" (Get-Content -Raw $profileOne) 'Uninstall changed unrelated profile content.'
     Assert-Equal ($originalBom -join ',') (@([IO.File]::ReadAllBytes($profileOne) | Select-Object -First 2) -join ',') 'Profile BOM changed during uninstall.'
 
-    Write-Output 'PowerShell module and profile tests passed (8 scenarios).'
+    Write-Output 'PowerShell module and profile tests passed (9 scenarios).'
 }
 finally {
     $env:WSDK_EXECUTABLE = $oldExecutable
     $env:JAVA_HOME = $oldJavaHome
+    $env:MAVEN_HOME = $oldMavenHome
     $env:PATH = $oldPath
     Remove-Module Wsdk.PowerShell -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $testRoot) {

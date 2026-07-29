@@ -6,12 +6,14 @@ use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use indicatif::ProgressDrawTarget;
 
+use crate::application::maven;
 use crate::application::{
     InstallService, ListRow, ListStatus, SessionSelection, current, list, set_default, uninstall,
     use_selector,
 };
 use crate::domain::Selector;
 use crate::error::WsdkError;
+use crate::infrastructure::FeedFetcher;
 use crate::infrastructure::{
     HttpDownloader, HttpFeedFetcher, JunctionController, MetadataService, MetadataSource, WsdkPaths,
 };
@@ -37,7 +39,7 @@ enum Command {
     Install(SelectorArgs),
     Use(EnvironmentArgs),
     Default(EnvironmentArgs),
-    Current(SdkOnly),
+    Current(CurrentArgs),
     Uninstall(SelectorArgs),
     Version,
     Help,
@@ -58,6 +60,13 @@ struct SelectorArgs {
 struct EnvironmentArgs {
     sdk: String,
     selector: String,
+    #[arg(long, hide = true)]
+    env_json: bool,
+}
+
+#[derive(Debug, Args)]
+struct CurrentArgs {
+    sdk: String,
     #[arg(long, hide = true)]
     env_json: bool,
 }
@@ -92,6 +101,22 @@ where
         Command::Version => write_line(stdout, format_args!("wsdk {}", env!("CARGO_PKG_VERSION"))),
         Command::Help => write_help(stdout),
         Command::List(args) => {
+            if args.sdk.eq_ignore_ascii_case("maven") {
+                let paths = initialized_paths()?;
+                let (packages, cached) = maven::load_metadata(&paths)?;
+                let defaults = JunctionController::new(paths.clone());
+                let rows = maven::list(&paths, &packages, &defaults)?;
+                stdout
+                    .write_all(render_maven_list(&rows).as_bytes())
+                    .map_err(io_error)?;
+                if cached {
+                    write_line(
+                        stderr,
+                        format_args!("Showing cached Maven metadata (network unavailable)."),
+                    )?;
+                }
+                return Ok(());
+            }
             validate_sdk(&args.sdk)?;
             let paths = initialized_paths()?;
             let metadata =
@@ -111,6 +136,72 @@ where
             Ok(())
         }
         Command::Install(args) => {
+            if args.sdk.eq_ignore_ascii_case("maven") {
+                let selector = maven::parse_selector(&args.selector)?;
+                let paths = initialized_paths()?;
+                let progress = progress::CliInstallProgress::new(
+                    &format!("Maven {selector}"),
+                    stderr,
+                    progress_draw_target,
+                );
+                progress.resolving();
+                let (packages, cached) = maven::load_metadata(&paths)?;
+                if cached {
+                    progress.cached_metadata_notice();
+                }
+                let package = packages
+                    .into_iter()
+                    .find(|p| p.selector == selector)
+                    .ok_or_else(|| {
+                        WsdkError::UnsupportedPackage(format!(
+                            "No stable Maven release is available for {selector}"
+                        ))
+                    })?;
+                let checksum_text =
+                    String::from_utf8(HttpFeedFetcher::new(&package.checksum_url)?.fetch()?)
+                        .map_err(|_| {
+                            WsdkError::Metadata("Maven checksum is not UTF-8".to_owned())
+                        })?;
+                let checksum = checksum_text
+                    .split_whitespace()
+                    .next()
+                    .filter(|s| s.len() == 128 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .ok_or_else(|| {
+                        WsdkError::Metadata(
+                            "Maven Central returned an invalid SHA-512 checksum".to_owned(),
+                        )
+                    })?;
+                let downloader = HttpDownloader::new()?;
+                let defaults = JunctionController::new(paths.clone());
+                let (record, already, became_default) = maven::install(
+                    &paths,
+                    &package,
+                    checksum,
+                    &downloader,
+                    &progress,
+                    &defaults,
+                )?;
+                drop(progress);
+                return if already {
+                    write_line(
+                        stdout,
+                        format_args!("Maven {selector} is already installed."),
+                    )
+                } else if became_default {
+                    write_line(
+                        stdout,
+                        format_args!(
+                            "Installed Maven {selector} ({}); it is now the default.",
+                            record.version
+                        ),
+                    )
+                } else {
+                    write_line(
+                        stdout,
+                        format_args!("Installed Maven {selector} ({}).", record.version),
+                    )
+                };
+            }
             validate_sdk(&args.sdk)?;
             let selector = parse_selector(&args.selector)?;
             let paths = initialized_paths()?;
@@ -157,6 +248,28 @@ where
             }
         }
         Command::Use(args) => {
+            if args.sdk.eq_ignore_ascii_case("maven") {
+                let selector = maven::parse_selector(&args.selector)?;
+                let paths = initialized_paths()?;
+                let record = maven::record(&paths, &selector)?;
+                let delta = crate::infrastructure::EnvironmentDelta::maven(
+                    record.home.clone(),
+                    crate::infrastructure::build_maven_path(
+                        &std::env::var("PATH").unwrap_or_default(),
+                        &paths.maven_candidates(),
+                        &record.home.join("bin"),
+                    )?,
+                );
+                if args.env_json {
+                    serde_json::to_writer(&mut *stdout, &delta)
+                        .map_err(|e| WsdkError::Internal(e.to_string()))?;
+                    return write_line(stdout, format_args!(""));
+                }
+                return write_line(
+                    stdout,
+                    format_args!("Using Maven {selector} in this PowerShell session."),
+                );
+            }
             validate_sdk(&args.sdk)?;
             let selector = parse_selector(&args.selector)?;
             let paths = initialized_paths()?;
@@ -175,6 +288,27 @@ where
             }
         }
         Command::Default(args) => {
+            if args.sdk.eq_ignore_ascii_case("maven") {
+                let selector = maven::parse_selector(&args.selector)?;
+                let paths = initialized_paths()?;
+                let defaults = JunctionController::new(paths.clone());
+                let record = maven::record(&paths, &selector)?;
+                defaults.set_maven_default(&selector, &record.home)?;
+                let delta = crate::infrastructure::EnvironmentDelta::maven(
+                    paths.maven_current().clone(),
+                    crate::infrastructure::build_maven_path(
+                        &std::env::var("PATH").unwrap_or_default(),
+                        &paths.maven_candidates(),
+                        &paths.maven_current().join("bin"),
+                    )?,
+                );
+                if args.env_json {
+                    serde_json::to_writer(&mut *stdout, &delta)
+                        .map_err(|e| WsdkError::Internal(e.to_string()))?;
+                    return write_line(stdout, format_args!(""));
+                }
+                return write_line(stdout, format_args!("Maven {selector} is now the default."));
+            }
             validate_sdk(&args.sdk)?;
             let selector = parse_selector(&args.selector)?;
             let paths = initialized_paths()?;
@@ -194,6 +328,57 @@ where
             }
         }
         Command::Current(args) => {
+            if args.sdk.eq_ignore_ascii_case("maven") {
+                let paths = initialized_paths()?;
+                let defaults = JunctionController::new(paths.clone());
+                let default = defaults.current_maven_default()?;
+                if args.env_json {
+                    let selector = default.as_deref().ok_or_else(|| {
+                        WsdkError::NotInstalled(
+                            "No default Maven installation is configured.".to_owned(),
+                        )
+                    })?;
+                    maven::record(&paths, selector)?;
+                    let delta = crate::infrastructure::EnvironmentDelta::maven(
+                        paths.maven_current().clone(),
+                        crate::infrastructure::build_maven_path(
+                            &std::env::var("PATH").unwrap_or_default(),
+                            &paths.maven_candidates(),
+                            &paths.maven_current().join("bin"),
+                        )?,
+                    );
+                    serde_json::to_writer(&mut *stdout, &delta)
+                        .map_err(|e| WsdkError::Internal(e.to_string()))?;
+                    return write_line(stdout, format_args!(""));
+                }
+                let session = std::env::var_os("MAVEN_HOME").map(std::path::PathBuf::from);
+                let current = session.and_then(|home| {
+                    maven::load(&paths).ok().and_then(|rs| {
+                        rs.into_iter()
+                            .find(|r| r.home == home)
+                            .map(|r| format!("{} ({})", r.selector, r.version))
+                    })
+                });
+                write_line(
+                    stdout,
+                    format_args!(
+                        "Current session: {}",
+                        current.unwrap_or_else(|| "none".to_owned())
+                    ),
+                )?;
+                return write_line(
+                    stdout,
+                    format_args!(
+                        "Default:         {}",
+                        default.unwrap_or_else(|| "none".to_owned())
+                    ),
+                );
+            }
+            if args.env_json {
+                return Err(WsdkError::InvalidInput(
+                    "--env-json is only supported by current maven".to_owned(),
+                ));
+            }
             validate_sdk(&args.sdk)?;
             let paths = initialized_paths()?;
             let defaults = JunctionController::new(paths.clone());
@@ -226,6 +411,13 @@ where
             }
         }
         Command::Uninstall(args) => {
+            if args.sdk.eq_ignore_ascii_case("maven") {
+                let selector = maven::parse_selector(&args.selector)?;
+                let paths = initialized_paths()?;
+                let defaults = JunctionController::new(paths.clone());
+                maven::uninstall(&paths, &selector, &defaults)?;
+                return write_line(stdout, format_args!("Uninstalled Maven {selector}."));
+            }
             validate_sdk(&args.sdk)?;
             let selector = parse_selector(&args.selector)?;
             let paths = initialized_paths()?;
@@ -334,6 +526,40 @@ fn render_list(rows: &[ListRow]) -> String {
             "{selector:<selector_width$}  {version:<version_width$}  {status}"
         )
         .unwrap();
+    }
+    output
+}
+
+fn render_maven_list(rows: &[maven::MavenRow]) -> String {
+    let selector_width = rows
+        .iter()
+        .map(|r| r.selector.len())
+        .chain(std::iter::once(8))
+        .max()
+        .unwrap();
+    let version_width = rows
+        .iter()
+        .map(|r| r.version.len())
+        .chain(std::iter::once(7))
+        .max()
+        .unwrap();
+    let mut output = format!(
+        "{:<selector_width$}  {:<version_width$}  Status\n",
+        "Selector", "Version"
+    );
+    for row in rows {
+        let status = if row.default {
+            "installed, default"
+        } else if row.installed {
+            "installed"
+        } else {
+            "available"
+        };
+        let _ = writeln!(
+            output,
+            "{:<selector_width$}  {:<version_width$}  {status}",
+            row.selector, row.version
+        );
     }
     output
 }

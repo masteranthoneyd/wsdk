@@ -37,6 +37,22 @@ impl WsdkPaths {
         self.root.join("candidates").join("java")
     }
 
+    pub fn maven_candidates(&self) -> PathBuf {
+        self.root.join("candidates").join("maven")
+    }
+
+    pub fn maven_candidate(&self, selector: &str) -> PathBuf {
+        self.maven_candidates().join(selector)
+    }
+
+    pub fn maven_current(&self) -> PathBuf {
+        self.maven_candidates().join("current")
+    }
+
+    pub fn maven_installations_file(&self) -> PathBuf {
+        self.state().join("maven-installations.json")
+    }
+
     pub fn archives(&self) -> PathBuf {
         self.root.join("archives")
     }
@@ -78,6 +94,7 @@ impl WsdkPaths {
             self.bin(),
             self.shell(),
             self.java_candidates(),
+            self.maven_candidates(),
             self.archives(),
             self.metadata(),
             self.state(),

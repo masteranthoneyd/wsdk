@@ -20,6 +20,8 @@ $modulePath = Join-Path $Root 'shell\Wsdk.PowerShell.psm1'
 $wsdkBin = Join-Path $Root 'bin'
 $javaBin = Join-Path $Root 'candidates\java\current\bin'
 $javaHome = Join-Path $Root 'candidates\java\current'
+$mavenBin = Join-Path $Root 'candidates\maven\current\bin'
+$mavenHome = Join-Path $Root 'candidates\maven\current'
 
 if (-not $ProfilePaths) {
     $documents = [Environment]::GetFolderPath('MyDocuments')
@@ -87,12 +89,13 @@ foreach ($profilePath in $ProfilePaths) {
 if (-not $SkipUserEnvironment) {
     $existingPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     $entries = @($existingPath -split ';' | Where-Object { $_ -ne '' })
-    $owned = @((Normalize-PathEntry $wsdkBin), (Normalize-PathEntry $javaBin))
+    $owned = @((Normalize-PathEntry $wsdkBin), (Normalize-PathEntry $javaBin), (Normalize-PathEntry $mavenBin))
     $unowned = @($entries | Where-Object { (Normalize-PathEntry $_) -notin $owned })
     if ($Mode -eq 'Install') {
-        $updatedPath = (@($wsdkBin, $javaBin) + $unowned) -join ';'
+        $updatedPath = (@($wsdkBin, $javaBin, $mavenBin) + $unowned) -join ';'
         [Environment]::SetEnvironmentVariable('Path', $updatedPath, 'User')
         [Environment]::SetEnvironmentVariable('JAVA_HOME', $javaHome, 'User')
+        [Environment]::SetEnvironmentVariable('MAVEN_HOME', $mavenHome, 'User')
         $policy = Get-ExecutionPolicy
         if ($policy -in @('Restricted', 'AllSigned')) {
             Write-Warning "PowerShell execution policy '$policy' may prevent the wsdk profile module from loading. wsdk did not change the policy."
@@ -103,6 +106,10 @@ if (-not $SkipUserEnvironment) {
         $existingJavaHome = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
         if ((Normalize-PathEntry $existingJavaHome) -eq (Normalize-PathEntry $javaHome)) {
             [Environment]::SetEnvironmentVariable('JAVA_HOME', $null, 'User')
+        }
+        $existingMavenHome = [Environment]::GetEnvironmentVariable('MAVEN_HOME', 'User')
+        if ((Normalize-PathEntry $existingMavenHome) -eq (Normalize-PathEntry $mavenHome)) {
+            [Environment]::SetEnvironmentVariable('MAVEN_HOME', $null, 'User')
         }
     }
 }
