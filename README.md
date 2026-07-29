@@ -33,6 +33,30 @@ wsdk help
 wsdk install --help
 ```
 
+## Install hooks
+
+Java 新安装可以执行两个可选的本机 Windows PowerShell 5.1 脚本：
+
+```text
+%USERPROFILE%\.wsdk\hooks\java\pre-install.ps1
+%USERPROFILE%\.wsdk\hooks\java\post-install.ps1
+```
+
+`pre-install.ps1` 在下载前执行，`post-install.ps1` 在 JDK 安装并写入状态后执行。已经安装的 selector 再次执行 `install` 时不会运行 Hook。每个脚本最多运行 5 分钟；启动失败、非零退出或超时只向 stderr 输出 warning，不影响安装结果或 wsdk 的成功退出码。多步骤由入口脚本自行顺序执行或调用同目录下的辅助脚本。
+
+脚本以 `-NoProfile -NonInteractive -ExecutionPolicy Bypass` 运行，工作目录为 `%USERPROFILE%\.wsdk\hooks\java`，并接收以下进程级环境变量：
+
+```text
+WSDK_ROOT
+WSDK_SDK
+WSDK_SELECTOR
+WSDK_RESOLVED_VERSION
+WSDK_INSTALL_HOME
+WSDK_HOOK_PHASE
+```
+
+pre 阶段的 `WSDK_INSTALL_HOME` 是尚未创建的目标路径，post 阶段该目录已经存在。wsdk 不会为 Hook 改写 `JAVA_HOME`。
+
 selector 的唯一格式是 `<distribution-id>-<java-major>`。例如 `temurin-8`、`temurin-21` 和 `graalvm-community-21`。
 
 `wsdk list java` 输出 `Selector`、`Version`、`Status` 三列，例如：

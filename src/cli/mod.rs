@@ -224,6 +224,9 @@ where
                 &progress,
             )?;
             drop(progress);
+            for warning in &outcome.hook_warnings {
+                write_line(stderr, format_args!("warning: {warning}"))?;
+            }
             if outcome.already_installed {
                 write_line(
                     stdout,

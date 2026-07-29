@@ -69,6 +69,14 @@ impl WsdkPaths {
         self.root.join("logs")
     }
 
+    pub fn hooks(&self) -> PathBuf {
+        self.root.join("hooks")
+    }
+
+    pub fn java_hooks(&self) -> PathBuf {
+        self.hooks().join("java")
+    }
+
     pub fn tmp(&self) -> PathBuf {
         self.root.join("tmp")
     }
@@ -99,6 +107,7 @@ impl WsdkPaths {
             self.metadata(),
             self.state(),
             self.logs(),
+            self.java_hooks(),
             self.tmp(),
         ] {
             fs::create_dir_all(&directory).map_err(|error| {

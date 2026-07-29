@@ -32,6 +32,7 @@ fn paths_create_the_documented_layout_and_confine_candidates() {
         paths.metadata(),
         paths.state(),
         paths.logs(),
+        paths.java_hooks(),
         paths.tmp(),
     ] {
         assert!(directory.is_dir(), "missing {}", directory.display());

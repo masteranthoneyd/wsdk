@@ -5,6 +5,8 @@ use crate::domain::{InstallationRecord, PackageRecord, Selector};
 use crate::error::WsdkError;
 use crate::infrastructure::{MutationLock, StateStore, WsdkPaths, extract_jdk_zip, verify_sha256};
 
+use super::{InstallHookContext, InstallHookPhase, InstallHookRunner, PowerShellHookRunner};
+
 pub trait Downloader {
     fn download(
         &self,
@@ -55,20 +57,39 @@ pub struct InstallOutcome {
     pub record: InstallationRecord,
     pub already_installed: bool,
     pub became_default: bool,
+    pub hook_warnings: Vec<String>,
 }
 
-pub struct InstallService<'a, D, C> {
+pub struct InstallService<'a, D, C, H = PowerShellHookRunner> {
     paths: WsdkPaths,
     downloader: &'a D,
     defaults: &'a C,
+    hooks: H,
 }
 
-impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
+impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C, PowerShellHookRunner> {
     pub fn new(paths: WsdkPaths, downloader: &'a D, defaults: &'a C) -> Self {
         Self {
             paths,
             downloader,
             defaults,
+            hooks: PowerShellHookRunner,
+        }
+    }
+}
+
+impl<'a, D: Downloader, C: DefaultController, H: InstallHookRunner> InstallService<'a, D, C, H> {
+    pub fn with_hook_runner(
+        paths: WsdkPaths,
+        downloader: &'a D,
+        defaults: &'a C,
+        hooks: H,
+    ) -> Self {
+        Self {
+            paths,
+            downloader,
+            defaults,
+            hooks,
         }
     }
 
@@ -89,6 +110,7 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
                 record: record.clone(),
                 already_installed: true,
                 became_default: false,
+                hook_warnings: Vec::new(),
             });
         }
 
@@ -132,6 +154,17 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
         }
 
         let result = (|| {
+            let hook_context = InstallHookContext {
+                paths: &self.paths,
+                selector,
+                resolved_version: &package.resolved_version,
+                install_home: &final_slot,
+            };
+            let mut hook_warnings = self
+                .hooks
+                .run(InstallHookPhase::PreInstall, &hook_context)
+                .into_iter()
+                .collect::<Vec<_>>();
             self.downloader
                 .download(&package.download_url, &partial, progress)?;
             if let Some(expected) = package.archive_size {
@@ -184,6 +217,11 @@ impl<'a, D: Downloader, C: DefaultController> InstallService<'a, D, C> {
                 record,
                 already_installed: false,
                 became_default,
+                hook_warnings: {
+                    hook_warnings
+                        .extend(self.hooks.run(InstallHookPhase::PostInstall, &hook_context));
+                    hook_warnings
+                },
             };
             progress.completed();
             Ok(outcome)

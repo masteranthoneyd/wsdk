@@ -6,8 +6,8 @@ use std::str::FromStr;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use wsdk::application::{
-    DefaultController, DownloadProgress, Downloader, InstallProgress, InstallService,
-    NoInstallProgress,
+    DefaultController, DownloadProgress, Downloader, InstallHookContext, InstallHookPhase,
+    InstallHookRunner, InstallProgress, InstallService, NoInstallProgress,
 };
 use wsdk::domain::{Distribution, JavaVersion, PackageRecord, Selector};
 use wsdk::error::WsdkError;
@@ -81,6 +81,21 @@ impl Downloader for CopyDownloader {
 struct FakeDefault {
     current: RefCell<Option<Selector>>,
     fail: Cell<bool>,
+}
+
+#[derive(Default)]
+struct RecordingHookRunner {
+    calls: RefCell<Vec<(InstallHookPhase, bool)>>,
+    warnings: RefCell<Vec<String>>,
+}
+
+impl InstallHookRunner for RecordingHookRunner {
+    fn run(&self, phase: InstallHookPhase, context: &InstallHookContext<'_>) -> Option<String> {
+        self.calls
+            .borrow_mut()
+            .push((phase, context.install_home.exists()));
+        self.warnings.borrow_mut().pop()
+    }
 }
 
 impl DefaultController for FakeDefault {
@@ -237,6 +252,123 @@ fn already_installed_selector_does_not_download_or_upgrade() {
     assert!(outcome.already_installed);
     assert_eq!(downloader.calls.get(), 1);
     assert!(second_progress.events.borrow().is_empty());
+}
+
+#[test]
+fn runs_hooks_around_a_new_install_and_keeps_hook_failures_non_blocking() {
+    let temp = TempDir::new().unwrap();
+    let archive = temp.path().join("source.zip");
+    let sha = create_jdk_zip(&archive);
+    let paths = WsdkPaths::new(temp.path().join(".wsdk"));
+    let downloader = CopyDownloader {
+        source: archive.clone(),
+        calls: Cell::new(0),
+    };
+    let defaults = FakeDefault::default();
+    let hooks = RecordingHookRunner {
+        calls: RefCell::new(Vec::new()),
+        warnings: RefCell::new(vec![
+            "post hook failed".to_owned(),
+            "pre hook failed".to_owned(),
+        ]),
+    };
+    let selector = Selector::from_str("temurin-21").unwrap();
+
+    let outcome = InstallService::with_hook_runner(paths.clone(), &downloader, &defaults, &hooks)
+        .install(&selector, &[package(&archive, sha)], &NoInstallProgress)
+        .unwrap();
+
+    assert!(!outcome.already_installed);
+    assert_eq!(
+        outcome.hook_warnings,
+        ["pre hook failed", "post hook failed"]
+    );
+    assert_eq!(
+        *hooks.calls.borrow(),
+        [
+            (InstallHookPhase::PreInstall, false),
+            (InstallHookPhase::PostInstall, true),
+        ]
+    );
+    assert!(paths.candidate(&selector).join("bin/java.exe").is_file());
+}
+
+#[test]
+fn already_installed_selector_skips_hooks() {
+    let temp = TempDir::new().unwrap();
+    let archive = temp.path().join("source.zip");
+    let sha = create_jdk_zip(&archive);
+    let paths = WsdkPaths::new(temp.path().join(".wsdk"));
+    let downloader = CopyDownloader {
+        source: archive.clone(),
+        calls: Cell::new(0),
+    };
+    let defaults = FakeDefault::default();
+    let selector = Selector::from_str("temurin-21").unwrap();
+    InstallService::new(paths.clone(), &downloader, &defaults)
+        .install(
+            &selector,
+            &[package(&archive, sha.clone())],
+            &NoInstallProgress,
+        )
+        .unwrap();
+    let hooks = RecordingHookRunner::default();
+
+    let outcome = InstallService::with_hook_runner(paths, &downloader, &defaults, &hooks)
+        .install(&selector, &[package(&archive, sha)], &NoInstallProgress)
+        .unwrap();
+
+    assert!(outcome.already_installed);
+    assert!(hooks.calls.borrow().is_empty());
+}
+
+#[test]
+fn powershell_hooks_receive_install_context_and_failure_is_a_warning() {
+    let temp = TempDir::new().unwrap();
+    let archive = temp.path().join("source.zip");
+    let sha = create_jdk_zip(&archive);
+    let paths = WsdkPaths::new(temp.path().join(".wsdk"));
+    paths.ensure_layout().unwrap();
+    fs::write(
+        paths.java_hooks().join("pre-install.ps1"),
+        r#""$env:WSDK_HOOK_PHASE|$env:WSDK_SDK|$env:WSDK_SELECTOR|$env:WSDK_RESOLVED_VERSION|$([IO.Directory]::Exists($env:WSDK_INSTALL_HOME))" | Out-File "$env:WSDK_ROOT\pre-hook.txt" -Encoding ascii"#,
+    )
+    .unwrap();
+    fs::write(
+        paths.java_hooks().join("post-install.ps1"),
+        r#""$env:WSDK_HOOK_PHASE|$env:WSDK_SDK|$env:WSDK_SELECTOR|$env:WSDK_RESOLVED_VERSION|$([IO.Directory]::Exists($env:WSDK_INSTALL_HOME))" | Out-File "$env:WSDK_ROOT\post-hook.txt" -Encoding ascii
+exit 7"#,
+    )
+    .unwrap();
+    let downloader = CopyDownloader {
+        source: archive.clone(),
+        calls: Cell::new(0),
+    };
+    let defaults = FakeDefault::default();
+
+    let outcome = InstallService::new(paths.clone(), &downloader, &defaults)
+        .install(
+            &Selector::from_str("temurin-21").unwrap(),
+            &[package(&archive, sha)],
+            &NoInstallProgress,
+        )
+        .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(paths.root().join("pre-hook.txt"))
+            .unwrap()
+            .trim(),
+        "pre-install|java|temurin-21|21.0.8+9|False"
+    );
+    assert_eq!(
+        fs::read_to_string(paths.root().join("post-hook.txt"))
+            .unwrap()
+            .trim(),
+        "post-install|java|temurin-21|21.0.8+9|True"
+    );
+    assert_eq!(outcome.hook_warnings.len(), 1);
+    assert!(outcome.hook_warnings[0].contains("exited with code 7"));
+    assert!(outcome.record.java_home.join("bin/java.exe").is_file());
 }
 
 #[test]
