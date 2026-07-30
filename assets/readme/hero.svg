@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+  <title id="title">wsdk - Windows SDK version manager</title>
+  <desc id="desc">A native Windows tool for installing and switching Java and Maven versions from PowerShell.</desc>
+
+  <rect width="1200" height="420" rx="8" fill="#0d1117"/>
+  <path d="M0 318H1200" stroke="#30363d"/>
+  <path d="M760 0V318" stroke="#30363d"/>
+
+  <g transform="translate(64 56)">
+    <text fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="18">WINDOWS 10/11  ·  POWERSHELL 5.1/7+  ·  NATIVE RUST</text>
+    <text y="92" fill="#f0f6fc" font-family="Segoe UI, Arial, sans-serif" font-size="82" font-weight="700">wsdk</text>
+    <text y="140" fill="#c9d1d9" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="26">在 Windows 上安装、切换并固定 Java 与 Maven</text>
+
+    <g transform="translate(0 192)">
+      <rect width="632" height="54" rx="6" fill="#161b22" stroke="#30363d"/>
+      <text x="20" y="34" fill="#7ee787" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="21">PS&gt;</text>
+      <text x="67" y="34" fill="#f0f6fc" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="21">wsdk install java temurin-21</text>
+    </g>
+  </g>
+
+  <g transform="translate(808 50)" font-family="ui-monospace, SFMono-Regular, Consolas, monospace">
+    <text fill="#8b949e" font-size="18">TWO SWITCHING MODES</text>
+
+    <g transform="translate(0 38)">
+      <rect width="328" height="84" rx="6" fill="#161b22" stroke="#2f81f7"/>
+      <text x="20" y="31" fill="#58a6ff" font-size="20">use</text>
+      <text x="20" y="60" fill="#c9d1d9" font-size="18">current PowerShell only</text>
+    </g>
+
+    <path d="M164 128V154" stroke="#8b949e" stroke-width="2"/>
+    <path d="M158 148L164 156L170 148" fill="none" stroke="#8b949e" stroke-width="2"/>
+
+    <g transform="translate(0 158)">
+      <rect width="328" height="84" rx="6" fill="#161b22" stroke="#3fb950"/>
+      <text x="20" y="31" fill="#7ee787" font-size="20">default</text>
+      <text x="20" y="60" fill="#c9d1d9" font-size="18">stable current junction</text>
+    </g>
+  </g>
+
+  <g transform="translate(64 354)" font-family="Segoe UI, Microsoft YaHei, sans-serif">
+    <text fill="#f0f6fc" font-size="20" font-weight="600">无需管理员权限</text>
+    <circle cx="198" cy="-6" r="3" fill="#3fb950"/>
+    <text x="224" fill="#f0f6fc" font-size="20" font-weight="600">校验后再安装</text>
+    <circle cx="414" cy="-6" r="3" fill="#3fb950"/>
+    <text x="440" fill="#f0f6fc" font-size="20" font-weight="600">不静默升级</text>
+    <circle cx="606" cy="-6" r="3" fill="#3fb950"/>
+    <text x="632" fill="#f0f6fc" font-size="20" font-weight="600">每用户隔离</text>
+    <text x="1010" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="18">v0.2.0</text>
+  </g>
+</svg>
